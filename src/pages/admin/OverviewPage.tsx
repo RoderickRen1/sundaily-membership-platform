@@ -224,7 +224,11 @@ export function OverviewPage({ onNavigate, onFocusHousehold }: OverviewPageProps
                       <div style={{ fontSize: 12.5, color: 'var(--ink-secondary)' }}>
                         {item.kind === 'service' && `${item.ticket.description} · 订单 ${item.ticket.orderId}`}
                         {item.kind === 'fulfillment' &&
-                          `${ORDER_SOURCE_LABELS[item.order.source]} · ${item.order.skuName} × ${item.order.quantityEggs} 枚`}
+                          `${ORDER_SOURCE_LABELS[item.order.source]} · ${item.order.skuName} × ${item.order.quantityEggs} 枚${
+                            item.order.discountAmount && item.order.pointsSpent
+                              ? ` · 阳光值抵扣 -¥${item.order.discountAmount} · 实付 ¥${item.order.amount}`
+                              : ''
+                          }`}
                         {item.kind === 'replenishment' && item.decision.reason}
                         {item.kind === 'renewal' &&
                           `已兑 ${item.card.redeemedPeriods}/${item.card.totalPeriods} 期 · 有效期至 ${item.card.expiresAt}`}

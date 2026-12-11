@@ -108,7 +108,20 @@ export function FulfillmentPage() {
                       </span>
                     </div>
                     <div className="tabular" style={{ fontSize: 12.5, color: 'var(--ink-secondary)' }}>
-                      订单 {order.id} · {order.quantityEggs} 枚 · {order.amount === 0 ? '蛋卡抵扣' : `¥${order.amount}`} · {order.deliverySlot} · {order.createdAtText}
+                      订单 {order.id} · {order.quantityEggs} 枚 ·{' '}
+                      {order.discountAmount && order.pointsSpent ? (
+                        <>
+                          原价 ¥{order.originalAmount ?? order.amount + order.discountAmount} ·{' '}
+                          <strong style={{ color: 'var(--brand-orange-deep)' }}>
+                            阳光值抵扣 -¥{order.discountAmount} · 实付 ¥{order.amount}
+                          </strong>
+                        </>
+                      ) : order.amount === 0 ? (
+                        '蛋卡抵扣'
+                      ) : (
+                        `¥${order.amount}`
+                      )}{' '}
+                      · {order.deliverySlot} · {order.createdAtText}
                     </div>
                   </div>
 

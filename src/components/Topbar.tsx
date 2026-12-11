@@ -127,13 +127,15 @@ export function Topbar({
 
             <button
               type="button"
-              className="topbar-help-btn"
+              className="topbar-guide-btn"
               data-tour="topbar-help-trigger"
               onClick={onReplayTour}
-              title="使用引导"
-              aria-label="重新打开当前端使用引导"
+              title="重新播放操作引导"
+              aria-label="打开操作引导"
             >
-              <HelpCircle size={16} />
+              <HelpCircle size={15} />
+              <span className="topbar-guide-label-desktop">操作引导</span>
+              <span className="topbar-guide-label-mobile">引导</span>
             </button>
 
             <div className="side-switcher" data-tour="topbar-side-switch" role="group" aria-label="双端切换">

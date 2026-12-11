@@ -869,7 +869,7 @@ test('30 · gift scan creates one member, household, plan, card and protected ze
   deepStrictEqual(member.channelsMerged, ['offline_qr', 'miniprogram']);
   equal(member.sunlightPoints, 300);
   equal(member.lifecycleStage, 'first_buy');
-  equal(member.unlockedBenefits.find((benefit) => benefit.title === '入会鲜蛋礼')?.status, 'available');
+  equal(member.unlockedBenefits.find((benefit) => benefit.title === '入会鲜蛋礼')?.status, 'redeemed');
   equal(household.peopleCount, 3);
   equal(household.dailyConsumption, 2.5);
   equal(household.selectedBundleId, 'family_all');
@@ -939,4 +939,155 @@ test('31 · self-purchased scan card ships, replenishes by 30 on receipt and rou
   equal(restored.getCurrentMember().verifiedPurchases, 0);
   equal(restored.getMemberCards()[0].id, card.id);
   deepStrictEqual(restored.getMemberCards()[0].receivedGiftMeta, { origin: 'self', toName: '苏晴' });
+});
+
+test('scan automatically claims Su Qing’s 300-point gift and leaves it ready to spend', () => {
+  const store = service();
+  applied(store.completeScanEggCardRedemption(scanInput));
+  deepStrictEqual(store.getWelcomeEggGiftStatus(), { claimed: true, pointsGranted: 300, consumed: false });
+  const claimed = store.getState();
+  equal(store.redeemBenefit('welcome_eggs').ok, false);
+  equal(store.completeScanEggCardRedemption(scanInput).ok, false);
+  strictEqual(store.getState(), claimed);
+  equal(store.getCurrentMember().sunlightPoints, 300);
+});
+
+test('default gift redemption is a paid order shared with C5, operations and fulfillment', () => {
+  const storage = memoryStorage();
+  const store = createDomainStore(storage);
+  const { member, household } = applied(store.completeScanEggCardRedemption(scanInput));
+  const pending = store.getOverviewMetrics().pendingOrders;
+  const unread = store.getState().unread.admin;
+  const order = applied(store.redeemPointsForEggBox());
+  equal(order.householdId, household.id);
+  equal(order.source, 'welcome_egg_points');
+  deepStrictEqual([order.skuId, order.quantityEggs, order.originalAmount, order.discountAmount, order.pointsSpent, order.amount],
+    [OMEGA_SKU_ID, 10, 39, 30, 300, 9]);
+  equal(order.status, 'pending_ship');
+  equal(order.eggCardId, undefined);
+  equal(store.getCurrentMember().sunlightPoints, 0);
+  equal(store.getCurrentMember().firstOrderValue, 9);
+  equal(store.getCurrentMember().ltv90Days, 9);
+  deepStrictEqual(store.getWelcomeEggGiftStatus(), { claimed: true, pointsGranted: 300, consumed: true });
+  equal(store.getMemberOrders()[0].id, order.id);
+  equal(store.getOverviewMetrics().pendingOrders, pending + 1);
+  equal(store.getState().unread.admin, unread + 1);
+  const event = store.getMemberTimeline()[0];
+  deepStrictEqual([event.kind, event.side, event.memberId, event.entityId], ['order_created', 'consumer', member.id, order.id]);
+  match(event.detail, /300 阳光值抵 ¥30 · 实付 ¥9/);
+  applied(store.switchSide('admin'));
+  equal(store.getState().orders[0].id, order.id);
+  ok(store.getActionQueue().some((item) => item.kind === 'fulfillment' && item.id === order.id));
+  applied(store.adminShipOrder(order.id));
+  equal(store.getState().unread.consumer, 1);
+  applied(store.switchSide('consumer'));
+  equal(applied(store.confirmOrderDelivered(order.id)).status, 'delivered');
+  equal(store.getCurrentHousehold().estimatedStock, 10);
+  equal(store.getCurrentMember().verifiedPurchases, 1);
+
+  const reloaded = createDomainStore(storage);
+  const beforeRetry = reloaded.getState();
+  const retry = reloaded.redeemPointsForEggBox();
+  if (retry.ok) throw new Error('Expected a spent gift to fail after reload');
+  match(retry.error, /已用于抵扣/);
+  strictEqual(reloaded.getState(), beforeRetry);
+  deepStrictEqual(reloaded.getMemberOrders()[0], { ...order, status: 'delivered', deliveredDay: beforeRetry.currentDay });
+});
+
+test('insufficient points do not publish, save, spend the gift or create an order', () => {
+  const storage = memoryStorage();
+  const store = createDomainStore(storage);
+  applied(store.completeScanEggCardRedemption(scanInput));
+  const saved = structuredClone(store.getState());
+  saved.members.find((member) => member.id === saved.activeMemberId)!.sunlightPoints = 299;
+  storage.setItem(STORAGE_KEY, JSON.stringify({ version: 1, state: saved }));
+
+  const restored = createDomainStore(storage);
+  const before = restored.getState();
+  const persisted = storage.getItem(STORAGE_KEY);
+  let publishes = 0;
+  const unsubscribe = restored.subscribe(() => { publishes += 1; });
+  const result = restored.redeemPointsForEggBox();
+  if (result.ok) throw new Error('Expected an insufficient balance to fail');
+  match(result.error, /阳光值余额不足/);
+  strictEqual(restored.getState(), before);
+  equal(storage.getItem(STORAGE_KEY), persisted);
+  equal(publishes, 0);
+  unsubscribe();
+});
+
+test('manual claim credits 300 points once and accepts only matching catalog specs and owned households', () => {
+  const store = service();
+  applied(store.switchPersona(NEW_MEMBER_ID));
+  deepStrictEqual(store.getWelcomeEggGiftStatus(), { claimed: false, pointsGranted: 0, consumed: false });
+  equal(store.redeemPointsForEggBox().ok, false);
+  equal(applied(store.redeemBenefit('welcome_eggs')).status, 'redeemed');
+  equal(store.getCurrentMember().sunlightPoints, 400);
+  const before = store.getState();
+  for (const [input, error] of [
+    [{ skuId: 'unknown' }, /未找到该鲜蛋商品/],
+    [{ skuId: CHILDREN_SKU_ID, quantityEggs: 10 }, /没有这个规格/],
+    [{ householdId: DEFAULT_HOUSEHOLD_ID }, /当前会员的收货家庭/],
+  ] as const) {
+    const result = store.redeemPointsForEggBox(input);
+    if (result.ok) throw new Error('Expected the invalid order to fail');
+    match(result.error, error);
+  }
+  equal(store.redeemBenefit('welcome_eggs').ok, false);
+  strictEqual(store.getState(), before);
+  const order = applied(store.redeemPointsForEggBox({ householdId: NEW_HOUSEHOLD_ID, skuId: LOWER_CHOLESTEROL_SKU_ID }));
+  deepStrictEqual([order.skuId, order.quantityEggs, order.originalAmount, order.discountAmount, order.amount],
+    [LOWER_CHOLESTEROL_SKU_ID, 20, 66, 30, 36]);
+  equal(store.getCurrentMember().sunlightPoints, 100);
+});
+
+test('explicit OMEGA-3 sizes use catalog prices and cap the discount at the order amount', () => {
+  for (const [quantityEggs, originalAmount, amount] of [[20, 69, 39], [30, 99, 69]] as const) {
+    const store = service();
+    applied(store.completeScanEggCardRedemption(scanInput));
+    const order = applied(store.redeemPointsForEggBox({ skuId: OMEGA_SKU_ID, quantityEggs }));
+    deepStrictEqual([order.quantityEggs, order.originalAmount, order.discountAmount, order.amount], [quantityEggs, originalAmount, 30, amount]);
+  }
+
+  const storage = memoryStorage();
+  const store = createDomainStore(storage);
+  applied(store.completeScanEggCardRedemption(scanInput));
+  const saved = structuredClone(store.getState());
+  const member = saved.members.find((item) => item.id === saved.activeMemberId)!;
+  member.sunlightPoints = 500;
+  member.welcomeEggGift = { pointsGranted: 500, consumed: false };
+  storage.setItem(STORAGE_KEY, JSON.stringify({ version: 1, state: saved }));
+  const restored = createDomainStore(storage);
+  const order = applied(restored.redeemPointsForEggBox());
+  deepStrictEqual([order.originalAmount, order.discountAmount, order.pointsSpent, order.amount], [39, 39, 390, 0]);
+  equal(restored.getCurrentMember().sunlightPoints, 110);
+});
+
+test('legacy scan and manual claim records restore eligibility without crediting a scan twice', () => {
+  const storage = memoryStorage();
+  const store = createDomainStore(storage);
+  applied(store.switchPersona(NEW_MEMBER_ID));
+  applied(store.redeemBenefit('welcome_eggs'));
+  const { member } = applied(store.completeScanEggCardRedemption(scanInput));
+  const legacy = structuredClone(store.getState());
+  const oldScan = legacy.members.find((item) => item.id === member.id)!;
+  delete oldScan.welcomeEggGift;
+  oldScan.unlockedBenefits.find((benefit) => benefit.id === 'welcome_eggs')!.status = 'available';
+  const oldManual = legacy.members.find((item) => item.id === NEW_MEMBER_ID)!;
+  delete oldManual.welcomeEggGift;
+  oldManual.sunlightPoints = 100;
+  storage.setItem(STORAGE_KEY, JSON.stringify({ version: 1, state: legacy }));
+
+  const restored = createDomainStore(storage);
+  equal(restored.getCurrentMember().sunlightPoints, 300);
+  deepStrictEqual(restored.getWelcomeEggGiftStatus(), { claimed: true, pointsGranted: 300, consumed: false });
+  equal(restored.redeemBenefit('welcome_eggs').ok, false);
+  applied(restored.switchPersona(NEW_MEMBER_ID));
+  equal(restored.getCurrentMember().sunlightPoints, 400);
+  deepStrictEqual(restored.getWelcomeEggGiftStatus(), { claimed: true, pointsGranted: 300, consumed: false });
+  equal(createDomainStore(storage).getCurrentMember().sunlightPoints, 400);
+  applied(restored.switchPersona(DEFAULT_MEMBER_ID));
+  deepStrictEqual(restored.getWelcomeEggGiftStatus(), { claimed: true, pointsGranted: 0, consumed: false });
+  equal(restored.getCurrentMember().sunlightPoints, 1280);
+  equal(restored.redeemPointsForEggBox().ok, false);
 });

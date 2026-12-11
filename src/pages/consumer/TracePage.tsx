@@ -87,7 +87,7 @@ export function TracePage() {
       </div>
 
       {tab === 'trace' ? (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
+        <div data-tour="c-trace-panel" style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
           <section className="glass-card" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
             <form
               onSubmit={(e) => {
@@ -136,7 +136,7 @@ export function TracePage() {
 
           {batch && (
             <>
-              <section className="glass-card" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+              <section className="glass-card" data-tour="c-trace-panel" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
                   <div>
                     <div className="card-kicker tabular">批次号 {batch.code} · {batch.baseName}</div>
@@ -216,7 +216,7 @@ export function TracePage() {
           )}
         </div>
       ) : (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
+        <div data-tour="c-trace-panel" style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
           <EggTimer />
 
           <section className="glass-card">

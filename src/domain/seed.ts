@@ -153,7 +153,7 @@ export const TICKET_SOURCE_LABELS: Record<ServiceTicketSourceChannel, string> = 
   self_service: '自助售后', online_cs: '在线客服', overdue_escalation: '超期客服转入',
 };
 export const ORDER_SOURCE_LABELS: Record<Order['source'], string> = {
-  rhythm_reorder: '家庭补给', rhythm_plan: '周期补给', egg_card: '蛋卡预约',
+  rhythm_reorder: '家庭补给', rhythm_plan: '周期补给', egg_card: '蛋卡预约', welcome_egg_points: '入会礼抵扣',
   tmall_sync: '天猫已同步', jd_sync: '京东已同步', douyin_sync: '抖音已同步',
   offline_store_sync: '线下商超扫码',
 };
@@ -203,10 +203,15 @@ export const FAMILY_CARE_BENEFIT: Benefit = {
   id: 'family_care_gift', title: '家庭关爱专属礼', desc: '为爸妈建一份家庭档案，领取一份鲜蛋心意。', status: 'locked',
 };
 export const RENEWAL_BENEFIT_TITLE = '年卡老客续费专享 88 折礼券';
+export const WELCOME_EGG_GIFT_BENEFIT = {
+  id: 'welcome_eggs', title: '入会鲜蛋礼', desc: '加入圣迪乐家庭会员，收下第一份晨光心意。',
+} satisfies Omit<Benefit, 'status'>;
+export const WELCOME_EGG_GIFT_POINTS = 300;
+export const EGG_BOX_POINTS_PER_YUAN = 10;
 
 function benefits(established: boolean, familyCare: boolean): Benefit[] {
   return [
-    { id: 'welcome_eggs', title: '入会鲜蛋礼', desc: '加入圣迪乐家庭会员，收下第一份晨光心意。', status: established ? 'redeemed' : 'available' },
+    { ...WELCOME_EGG_GIFT_BENEFIT, status: established ? 'redeemed' : 'available' },
     { id: 'first_order', title: '首购回馈券', desc: '为第一桌鲜蛋早餐送一份心意。', status: established ? 'redeemed' : 'locked' },
     { id: 'repeat_purchase', title: '复购满赠礼', desc: '犒赏认真过日子的每一个清晨。', status: established ? 'available' : 'locked' },
     { ...FAMILY_CARE_BENEFIT, status: familyCare ? 'available' : 'locked' },

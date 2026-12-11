@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   Sparkles,
@@ -30,25 +30,64 @@ import { useDomainState } from '../../hooks/useDomain';
 import { useToast } from '../../components/ToastProvider';
 import { ConnectedPillButton } from '../../components/ConnectedPillButton';
 import { BrandLogo } from '../../components/BrandLogo';
+import { WelcomeEggGiftModal } from '../../components/WelcomeEggGiftModal';
 import { SPRING_SHEET } from '../../styles/motion';
 import type { AfterSalesTab } from './AfterSalesCenter';
 
+const WELCOME_GIFT_PROMPTED_KEY = 'sundaily_v32_welcome_gift_prompted';
+
+function readPromptedMap(): Record<string, boolean> {
+  try {
+    const raw = window.localStorage.getItem(WELCOME_GIFT_PROMPTED_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as unknown;
+    return parsed && typeof parsed === 'object' ? (parsed as Record<string, boolean>) : {};
+  } catch {
+    return {};
+  }
+}
+
+function hasPromptedWelcomeGift(memberId: string): boolean {
+  return Boolean(readPromptedMap()[memberId]);
+}
+
+function markPromptedWelcomeGift(memberId: string): void {
+  try {
+    const next = { ...readPromptedMap(), [memberId]: true };
+    window.localStorage.setItem(WELCOME_GIFT_PROMPTED_KEY, JSON.stringify(next));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function resetWelcomeGiftPrompted(): void {
+  try {
+    window.localStorage.removeItem(WELCOME_GIFT_PROMPTED_KEY);
+  } catch {
+    // ignore storage errors
+  }
+}
+
 interface AccountPageProps {
+  tourOpen: boolean;
   onOpenAfterSales: (tab?: AfterSalesTab) => void;
   onOpenCustomerService: (initialOrderId?: string) => void;
 }
 
-export function AccountPage({ onOpenAfterSales, onOpenCustomerService }: AccountPageProps) {
+export function AccountPage({ tourOpen, onOpenAfterSales, onOpenCustomerService }: AccountPageProps) {
   useDomainState();
   const { pushToast } = useToast();
 
   const member = domainStore.getCurrentMember();
+  const household = domainStore.getCurrentHousehold();
+  const welcomeGift = domainStore.getWelcomeEggGiftStatus();
   const households = domainStore.getMemberHouseholds();
   const orders = domainStore.getMemberOrders();
   const tickets = domainStore.getMemberTickets();
   const notes = domainStore.getMemberNotes();
 
   const [orderStatusFilter, setOrderStatusFilter] = useState<'all' | 'pending_ship' | 'shipping' | 'delivered'>('all');
+  const [eggGiftModalOpen, setEggGiftModalOpen] = useState(false);
   const [claimOrder, setClaimOrder] = useState<Order | null>(null);
   const [issueType, setIssueType] = useState<IssueType>('broken_1_2');
   const [issueDesc, setIssueDesc] = useState('开箱发现 2 枚蛋壳有轻微裂纹，已拍照留存');
@@ -57,6 +96,39 @@ export function AccountPage({ onOpenAfterSales, onOpenCustomerService }: Account
   const [topic, setTopic] = useState<CoCreationNote['topic']>('delivery');
   const [noteContent, setNoteContent] = useState('');
   const [interestNew, setInterestNew] = useState(true);
+
+  const canSpendWelcomeGift = welcomeGift.claimed && welcomeGift.pointsGranted > 0 && !welcomeGift.consumed;
+  const isWelcomeGiftConsumed = welcomeGift.consumed;
+
+  // Never overlap with the guided tour; auto-prompt once on visiting C5 when gift is claimed & unspent
+  useEffect(() => {
+    if (tourOpen) {
+      setEggGiftModalOpen(false);
+      return;
+    }
+    if (!canSpendWelcomeGift) {
+      setEggGiftModalOpen(false);
+      return;
+    }
+    if (claimOrder || eggGiftModalOpen) return;
+    if (hasPromptedWelcomeGift(member.id)) return;
+
+    const timer = window.setTimeout(() => {
+      markPromptedWelcomeGift(member.id);
+      setEggGiftModalOpen(true);
+    }, 260);
+    return () => window.clearTimeout(timer);
+  }, [tourOpen, canSpendWelcomeGift, member.id, claimOrder, eggGiftModalOpen]);
+
+  const handleCloseEggGiftModal = useCallback(
+    (dismissedByUser?: boolean) => {
+      if (dismissedByUser) {
+        markPromptedWelcomeGift(member.id);
+      }
+      setEggGiftModalOpen(false);
+    },
+    [member.id],
+  );
 
   const pendingShipCount = orders.filter((o) => o.status === 'pending_ship').length;
   const shippingCount = orders.filter((o) => o.status === 'shipping').length;
@@ -101,7 +173,7 @@ export function AccountPage({ onOpenAfterSales, onOpenCustomerService }: Account
         {/* Left Column: Obsidian Card + Sam's 5-Grid Orders + CS Service Cards + Orders List */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
           {/* Obsidian Membership & Benefits Card with Official White Logo + CS Button */}
-          <section className="obsidian-card" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+          <section className="obsidian-card" data-tour="c-account-overview" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12 }}>
               <div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
@@ -143,46 +215,80 @@ export function AccountPage({ onOpenAfterSales, onOpenCustomerService }: Account
             </div>
 
             <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-              {member.unlockedBenefits.map((benefit) => (
-                <div
-                  key={benefit.id}
-                  style={{
-                    padding: '11px 14px',
-                    borderRadius: 16,
-                    background: 'rgba(255, 255, 255, 0.07)',
-                    border: '1px solid rgba(255, 255, 255, 0.10)',
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    alignItems: 'center',
-                    gap: 12,
-                  }}
-                >
-                  <div>
-                    <div style={{ fontSize: 13.5, fontWeight: 600, color: '#FFFFFF' }}>{benefit.title}</div>
-                    <div style={{ fontSize: 12, color: 'rgba(255,255,255,0.65)', marginTop: 2 }}>{benefit.desc}</div>
+              {member.unlockedBenefits.map((benefit) => {
+                const isWelcomeEgg = benefit.id === 'welcome_eggs';
+                return (
+                  <div
+                    key={benefit.id}
+                    style={{
+                      padding: '11px 14px',
+                      borderRadius: 16,
+                      background: 'rgba(255, 255, 255, 0.07)',
+                      border: '1px solid rgba(255, 255, 255, 0.10)',
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      gap: 12,
+                    }}
+                  >
+                    <div>
+                      <div style={{ fontSize: 13.5, fontWeight: 600, color: '#FFFFFF' }}>{benefit.title}</div>
+                      <div style={{ fontSize: 12, color: 'rgba(255,255,255,0.65)', marginTop: 2 }}>{benefit.desc}</div>
+                    </div>
+                    {benefit.status === 'available' ? (
+                      <button
+                        type="button"
+                        className="btn-white-mini"
+                        onClick={() => {
+                          const res = domainStore.redeemBenefit(benefit.id);
+                          pushToast(res.message, res.ok ? 'success' : 'error');
+                          if (res.ok && isWelcomeEgg && !tourOpen) {
+                            markPromptedWelcomeGift(member.id);
+                            setEggGiftModalOpen(true);
+                          }
+                        }}
+                      >
+                        立即领取
+                      </button>
+                    ) : isWelcomeEgg && isWelcomeGiftConsumed ? (
+                      <button
+                        type="button"
+                        disabled
+                        className="chip chip-dark"
+                        data-testid="welcome-egg-consumed-badge"
+                        style={{
+                          border: '1px solid rgba(110, 231, 183, 0.25)',
+                          color: 'rgba(255,255,255,0.72)',
+                          cursor: 'not-allowed',
+                          opacity: 0.78,
+                        }}
+                      >
+                        <CheckCircle2 size={12} color="#6EE7B7" /> 已抵扣购蛋
+                      </button>
+                    ) : isWelcomeEgg && canSpendWelcomeGift ? (
+                      <button
+                        type="button"
+                        className="benefit-pill-action"
+                        data-testid="welcome-egg-redeem-trigger"
+                        onClick={() => {
+                          markPromptedWelcomeGift(member.id);
+                          setEggGiftModalOpen(true);
+                        }}
+                      >
+                        <CheckCircle2 size={12} /> 已领取 · 用积分买蛋
+                      </button>
+                    ) : benefit.status === 'redeemed' ? (
+                      <span className="chip chip-dark" style={{ color: '#6EE7B7' }}>
+                        <CheckCircle2 size={12} /> 已领取
+                      </span>
+                    ) : (
+                      <span className="chip chip-dark" style={{ opacity: 0.65 }}>
+                        <Lock size={11} /> 待解锁
+                      </span>
+                    )}
                   </div>
-                  {benefit.status === 'available' ? (
-                    <button
-                      type="button"
-                      className="btn-white-mini"
-                      onClick={() => {
-                        const res = domainStore.redeemBenefit(benefit.id);
-                        pushToast(res.message, res.ok ? 'success' : 'error');
-                      }}
-                    >
-                      立即领取
-                    </button>
-                  ) : benefit.status === 'redeemed' ? (
-                    <span className="chip chip-dark" style={{ color: '#6EE7B7' }}>
-                      <CheckCircle2 size={12} /> 已领取
-                    </span>
-                  ) : (
-                    <span className="chip chip-dark" style={{ opacity: 0.65 }}>
-                      <Lock size={11} /> 待解锁
-                    </span>
-                  )}
-                </div>
-              ))}
+                );
+              })}
             </div>
           </section>
 
@@ -375,10 +481,48 @@ export function AccountPage({ onOpenAfterSales, onOpenCustomerService }: Account
                     <div className="tabular" style={{ fontSize: 12.5, color: 'var(--ink-secondary)', display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 6 }}>
                       <span>
                         {order.storeName ? order.storeName : `送往 ${order.householdLabel}`} · {order.quantityEggs} 枚 ·{' '}
-                        {order.amount === 0 ? '蛋卡抵扣' : `¥${order.amount}`}
+                        {order.discountAmount && order.pointsSpent ? (
+                          <>
+                            <span style={{ textDecoration: 'line-through', opacity: 0.72, marginRight: 4 }}>
+                              原价 ¥{order.originalAmount ?? order.amount + order.discountAmount}
+                            </span>
+                            <strong style={{ color: 'var(--brand-orange-deep)' }}>实付 ¥{order.amount}</strong>
+                          </>
+                        ) : order.amount === 0 ? (
+                          '蛋卡抵扣'
+                        ) : (
+                          `¥${order.amount}`
+                        )}
                       </span>
                       <span>{order.createdAtText} · {order.id}</span>
                     </div>
+
+                    {order.discountAmount && order.pointsSpent && (
+                      <div
+                        className="tabular"
+                        style={{
+                          padding: '7px 11px',
+                          borderRadius: 12,
+                          background: 'linear-gradient(135deg, rgba(255, 106, 0, 0.11) 0%, rgba(255, 163, 60, 0.08) 100%)',
+                          border: '1px solid rgba(255, 106, 0, 0.22)',
+                          color: 'var(--brand-orange-deep)',
+                          fontSize: 12,
+                          fontWeight: 600,
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          alignItems: 'center',
+                          gap: 8,
+                          flexWrap: 'wrap',
+                        }}
+                      >
+                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                          <Sparkles size={12} /> 阳光值抵扣 -¥{order.discountAmount} · 实付 ¥{order.amount}
+                        </span>
+                        <span style={{ fontWeight: 500, fontSize: 11.5, color: 'var(--ink-secondary)' }}>
+                          已消耗 {order.pointsSpent} 阳光值（原价 ¥{order.originalAmount ?? order.amount + order.discountAmount}）
+                        </span>
+                      </div>
+                    )}
 
                     {ticket && (
                       <div
@@ -577,6 +721,22 @@ export function AccountPage({ onOpenAfterSales, onOpenCustomerService }: Account
           </section>
         </div>
       </div>
+
+      {/* Welcome Egg Gift Points Redemption Modal */}
+      <WelcomeEggGiftModal
+        open={eggGiftModalOpen && !tourOpen && canSpendWelcomeGift}
+        member={member}
+        household={household}
+        welcomeGift={welcomeGift}
+        onClose={handleCloseEggGiftModal}
+        onSuccess={(_order, message) => {
+          setEggGiftModalOpen(false);
+          pushToast(message, 'success');
+        }}
+        onError={(message) => {
+          pushToast(message, 'error');
+        }}
+      />
 
       {/* Instant Service Claim Modal */}
       <AnimatePresence>

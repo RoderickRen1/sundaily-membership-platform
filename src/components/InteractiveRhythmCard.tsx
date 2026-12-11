@@ -176,7 +176,7 @@ export function InteractiveRhythmCard({
       </div>
 
       {/* Module 1: Interactive Egg Tray & Freshness Slider */}
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+      <div data-tour="c-rhythm-tray" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 12, flexWrap: 'wrap' }}>
           <div style={{ display: 'flex', alignItems: 'baseline', gap: 6 }}>
             <span style={{ fontSize: 13.5, color: 'var(--ink-secondary)' }}>家里还剩</span>

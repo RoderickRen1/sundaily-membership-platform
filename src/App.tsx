@@ -18,7 +18,7 @@ import { HomePage } from './pages/consumer/HomePage';
 import { RhythmPage } from './pages/consumer/RhythmPage';
 import { CardPage } from './pages/consumer/CardPage';
 import { TracePage } from './pages/consumer/TracePage';
-import { AccountPage } from './pages/consumer/AccountPage';
+import { AccountPage, resetWelcomeGiftPrompted } from './pages/consumer/AccountPage';
 import { AfterSalesCenter, type AfterSalesTab } from './pages/consumer/AfterSalesCenter';
 import { OverviewPage } from './pages/admin/OverviewPage';
 import { HouseholdsPage } from './pages/admin/HouseholdsPage';
@@ -55,6 +55,7 @@ function markEntered(entered: boolean): void {
 
 function parseInitialHashRoute(defaultSide: Side): AppRoute {
   const raw = window.location.hash.replace(/^#/, '');
+  if (raw === '/c/me') return '/c/account';
   if ((CONSUMER_ROUTES as string[]).includes(raw)) return raw as ConsumerRoute;
   if ((ADMIN_ROUTES as string[]).includes(raw)) return raw as AdminRoute;
   if (!hasEnteredBefore()) return '/c/scan-redeem';
@@ -104,6 +105,7 @@ function AppContent() {
   const [transitionMeta, setTransitionMeta] = useState<TransitionMeta>({ direction: 1, crossSide: false });
   const [tourOpen, setTourOpen] = useState(false);
   const [tourState, setTourState] = useState<TourPersistence>(() => readTourPersistence());
+  const [scanTourPending, setScanTourPending] = useState(false);
   const prevRouteRef = useRef<AppRoute>(route);
 
   const navigate = useCallback((next: AppRoute) => {
@@ -185,26 +187,33 @@ function AppContent() {
   const handleTourFinish = useCallback(
     (status: 'completed' | 'skipped') => {
       setTourOpen(false);
+      setScanTourPending(false);
       const next: TourPersistence = {
         ...readTourPersistence(),
         [state.side]: status,
       };
       writeTourPersistence(next);
       setTourState(next);
+      if (status === 'completed' && state.side === 'consumer' && prevRouteRef.current !== '/c/home') {
+        navigate('/c/home');
+      }
     },
-    [state.side],
+    [state.side, navigate],
   );
 
   const handleReplayScanRedeem = useCallback(() => {
     setTourOpen(false);
+    setScanTourPending(false);
     setCsOpen(false);
     navigate('/c/scan-redeem');
   }, [navigate]);
 
   const handleResetAll = useCallback(() => {
     setTourOpen(false);
+    setScanTourPending(false);
     setCsOpen(false);
     markEntered(false);
+    resetWelcomeGiftPrompted();
     const fresh = resetTourPersistence();
     setTourState(fresh);
     navigate('/c/scan-redeem');
@@ -221,18 +230,25 @@ function AppContent() {
     }
   }, []);
 
-  // Auto-trigger first-visit spotlight tour ONLY on landing home/overview (never on /c/scan-redeem or deep subroutes)
+  // Auto-trigger V3.2 6-step tour on landing home/overview (~400ms after entering)
   useEffect(() => {
     if (tourOpen) return;
     if (route === '/c/scan-redeem') return;
     if (state.side === 'consumer' && route !== '/c/home') return;
     if (state.side === 'admin' && route !== '/b/overview') return;
-    if (tourState[state.side] !== 'pending') return;
+
+    const persisted = readTourPersistence();
+    const shouldAutoOpen =
+      (state.side === 'consumer' && (scanTourPending || persisted.consumer === 'pending')) ||
+      (state.side === 'admin' && persisted.admin === 'pending');
+
+    if (!shouldAutoOpen) return;
     const timer = window.setTimeout(() => {
+      setScanTourPending(false);
       setTourOpen(true);
-    }, 450);
+    }, 400);
     return () => window.clearTimeout(timer);
-  }, [state.side, route, tourState, tourOpen]);
+  }, [state.side, route, tourState, tourOpen, scanTourPending]);
 
   useEffect(() => {
     document.body.className = state.side === 'admin' ? 'mode-admin' : 'mode-consumer';
@@ -292,10 +308,12 @@ function AppContent() {
               <ScanRedeemPage
                 onEnterMemberHome={() => {
                   markEntered(true);
+                  setScanTourPending(true);
                   navigate('/c/home');
                 }}
                 onEnterExistingMember={() => {
                   markEntered(true);
+                  setTourState(readTourPersistence());
                   navigate('/c/home');
                 }}
                 onEnterAdminOverview={() => {
@@ -320,6 +338,7 @@ function AppContent() {
             {route === '/c/trace' && <TracePage />}
             {route === '/c/account' && (
               <AccountPage
+                tourOpen={tourOpen && !isScanRedeem}
                 onOpenAfterSales={handleOpenAfterSales}
                 onOpenCustomerService={handleOpenCustomerService}
               />

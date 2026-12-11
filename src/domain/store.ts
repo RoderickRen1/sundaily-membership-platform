@@ -4,17 +4,17 @@ import {
 } from './engine';
 import {
   ACTIVATABLE_CARD_ID, ACTIVATION_CARD_NUMBER, ACTIVATION_CARD_PIN, BUNDLE_LABELS, CHANNEL_LABELS, createSeedState, dateForDay,
-  DELIVERY_PREFERENCE_LABELS, EGG_CARD_PRODUCT, FAMILY_CARE_BENEFIT, FEEDBACK_LABELS, formatDay, formatShortDay,
+  DELIVERY_PREFERENCE_LABELS, EGG_BOX_POINTS_PER_YUAN, EGG_CARD_PRODUCT, FAMILY_CARE_BENEFIT, FEEDBACK_LABELS, formatDay, formatShortDay,
   ISSUE_LABELS, LOWER_CHOLESTEROL_SKU_ID, NUTRITION_BUNDLES, OMEGA_SKU_ID, ORDER_SOURCE_LABELS, PLAN_TIER_LABELS, PRODUCT_SKUS,
-  RENEWAL_BENEFIT_TITLE, TICKET_SOURCE_LABELS, TOPIC_LABELS, TRACE_BATCHES,
+  RENEWAL_BENEFIT_TITLE, TICKET_SOURCE_LABELS, TOPIC_LABELS, TRACE_BATCHES, WELCOME_EGG_GIFT_BENEFIT, WELCOME_EGG_GIFT_POINTS,
 } from './seed';
 import type {
   ActionResult, AddHouseholdInput, ApplyBundleOptions, ApplyBundleResult, Benefit, BundleAudienceId, BundleRecommendation,
   CoCreationInput, CoCreationNote, CustomerChatMessage, DomainState, EggCard, EggCardGiftInput,
   Household, HouseholdFilter, HouseholdHabits, IssueType, Member, NutritionBundle, Order, QuickOrderSource, ReplenishmentFeedback,
-  OrderAfterSalesEligibility, ResolutionAction, RhythmPlan, RhythmPlanPatch, RhythmPlanStep, ScanRedeemInput, ScanRedeemResult,
+  OrderAfterSalesEligibility, RedeemPointsForEggBoxInput, ResolutionAction, RhythmPlan, RhythmPlanPatch, RhythmPlanStep, ScanRedeemInput, ScanRedeemResult,
   ServiceRatingScore, ServiceTicket, ServiceTicketSourceChannel, Side, StorageLike,
-  TimelineEvent, TimelineEventKind,
+  TimelineEvent, TimelineEventKind, WelcomeEggGiftStatus,
 } from './types';
 
 export const STORAGE_KEY = 'sundaily-membership-platform:v1';
@@ -41,6 +41,7 @@ const checkBenefit = shape({ id: string, title: string, desc: string, status: on
 const checkMember = shape({
   id: string, name: string, avatarInitials: string, phoneMasked: string, tier: oneOf('silver', 'gold', 'black'),
   joinedDays: nonnegative, sunlightPoints: nonnegative, lifecycleStage: oneOf('visitor', 'member', 'first_buy', 'repeat', 'loyal'),
+  welcomeEggGift: optional(shape({ pointsGranted: (value) => typeof value === 'number' && integer(value) && value > 0, consumed: bool })),
   channelsMerged: list(oneOf(...Object.keys(CHANNEL_LABELS))), ltv90Days: nonnegative, firstOrderValue: nonnegative,
   verifiedPurchases: nonnegative, marketingOptIn: bool, frequencyCapDays: (value) => typeof value === 'number' && validCap(value),
   lastContactDay: nullable(dayIndex), unlockedBenefits: list(checkBenefit),
@@ -83,6 +84,7 @@ const checkOrder = shape({
   source: oneOf(...Object.keys(ORDER_SOURCE_LABELS)),
   channelType: optional(oneOf('online', 'offline_store')), storeName: optional(string), afterSalesWindowDays: optional(nonnegative),
   skuId: string, skuName: string, quantityEggs: nonnegative, amount: nonnegative,
+  originalAmount: optional(nonnegative), discountAmount: optional(nonnegative), pointsSpent: optional(nonnegative),
   status: oneOf('pending_ship', 'shipping', 'delivered', 'cancelled', 'refunded'),
   createdAtText: string, createdDay: dayIndex, deliveredDay: optional(dayIndex), deliverySlot: string, traceBatchCode: string, eggCardId: optional(string),
   bundleId: optional(checkBundleId),
@@ -167,7 +169,10 @@ function restoreState(storage: StorageLike | null): DomainState {
     const serialized = storage?.getItem(STORAGE_KEY);
     if (serialized) {
       const payload: unknown = JSON.parse(serialized);
-      if (isRecord(payload) && payload.version === STORAGE_VERSION && validState(payload.state)) return payload.state;
+      if (isRecord(payload) && payload.version === STORAGE_VERSION && validState(payload.state)) {
+        restoreWelcomeEggGifts(payload.state);
+        return payload.state;
+      }
     }
   } catch {
     // Storage access and corrupt data are both recoverable.
@@ -196,6 +201,33 @@ const normalizeCardNumber = (numberText: string) => numberText.trim().toUpperCas
 const isRegisteredCardNumber = (state: DomainState, normalizedNumber: string) => state.cards.some((card) =>
   (card.status !== 'unactivated' || card.redeemedPeriods > 0) && normalizeCardNumber(card.cardNumber) === normalizedNumber);
 const refDate = (day: number) => dateForDay(day).slice(2).replace(/-/g, '');
+
+function getWelcomeEggBenefit(member: Member): Benefit | undefined {
+  return member.unlockedBenefits.find((item) => item.id === WELCOME_EGG_GIFT_BENEFIT.id);
+}
+
+function grantWelcomeEggGift(member: Member, benefit: Benefit): void {
+  benefit.status = 'redeemed';
+  member.welcomeEggGift = { pointsGranted: WELCOME_EGG_GIFT_POINTS, consumed: false };
+  member.sunlightPoints += WELCOME_EGG_GIFT_POINTS;
+}
+
+function restoreWelcomeEggGifts(state: DomainState): void {
+  for (const member of state.members) {
+    if (member.welcomeEggGift) continue;
+    const benefit = getWelcomeEggBenefit(member);
+    if (!benefit) continue;
+    if (state.timeline.some((event) => event.memberId === member.id && event.kind === 'egg_card_scan_activated')) {
+      // The old scan path credited the balance before it recorded the gift grant.
+      benefit.status = 'redeemed';
+      member.welcomeEggGift = { pointsGranted: WELCOME_EGG_GIFT_POINTS, consumed: false };
+    } else if (benefit.status === 'redeemed' && state.timeline.some((event) => event.memberId === member.id &&
+      event.kind === 'benefit_redeemed' && event.entityId === benefit.id)) {
+      // The old manual claim recorded a receipt without crediting the balance.
+      grantWelcomeEggGift(member, benefit);
+    }
+  }
+}
 
 function timestamp(state: DomainState): string {
   const minutes = state.nextSequence - 1000;
@@ -244,18 +276,25 @@ function refreshLtv(state: DomainState, member: Member): void {
 }
 
 function addOrder(
-  state: DomainState, household: Household, skuId: string, quantityEggs: number, source: QuickOrderSource | 'egg_card',
-  deliverySlot: string, eggCardId?: string, bundleId?: BundleAudienceId,
+  state: DomainState, household: Household, skuId: string, quantityEggs: number, source: QuickOrderSource | 'egg_card' | 'welcome_egg_points',
+  deliverySlot: string, options: {
+    eggCardId?: string;
+    bundleId?: BundleAudienceId;
+    pointsDiscount?: { discountAmount: number; pointsSpent: number };
+  } = {},
 ): Order {
   const sku = findSku(skuId)!;
   const spec = findSpec(skuId, quantityEggs)!;
+  const { eggCardId, bundleId, pointsDiscount } = options;
   const order: Order = {
     id: `SDL${refDate(state.currentDay)}${String(state.nextSequence).padStart(4, '0')}`, memberId: household.memberId, householdId: household.id,
-    householdLabel: household.label, source, skuId, skuName: sku.name, quantityEggs, amount: eggCardId ? 0 : spec.price,
+    householdLabel: household.label, source, skuId, skuName: sku.name, quantityEggs,
+    amount: eggCardId ? 0 : spec.price - (pointsDiscount?.discountAmount ?? 0),
     status: 'pending_ship', createdAtText: timestamp(state), createdDay: state.currentDay, deliverySlot,
     traceBatchCode: source === 'egg_card' || skuId === OMEGA_SKU_ID ? TRACE_BATCHES[0].code : '',
     ...(eggCardId ? { eggCardId } : {}),
     ...(bundleId ? { bundleId } : {}),
+    ...(pointsDiscount ? { originalAmount: spec.price, ...pointsDiscount } : {}),
   };
   // Split orders share one event, so each suborder reserves an ID of its own.
   if (bundleId) state.nextSequence += 1;
@@ -550,7 +589,7 @@ export function createDomainStore(storage: StorageLike | null = resolveStorage()
 
         const orders = options?.createOrder === true ? bundle.items.map((item) =>
           addOrder(draft, household, item.skuId, item.quantityEggs, 'rhythm_reorder',
-            DELIVERY_PREFERENCE_LABELS[household.deliveryPreference], undefined, bundle.id),
+            DELIVERY_PREFERENCE_LABELS[household.deliveryPreference], { bundleId: bundle.id }),
         ) : [];
         const orderDetail = orders.length ? `已生成 ${orders.length} 笔冷链订单。` : '本次仅应用套餐，未下单。';
         recordEvent(draft, 'consumer', 'bundle_applied', '采用人群营养蛋套餐',
@@ -696,10 +735,13 @@ export function createDomainStore(storage: StorageLike | null = resolveStorage()
         const wantsReminder = enableGentleReminder ?? true;
         const member: Member = {
           id: `MEM-SCAN-${seq}`, name, avatarInitials: name.slice(0, 1), phoneMasked: `139****${String(seq).slice(-4)}`,
-          tier: 'gold', joinedDays: 0, sunlightPoints: 300, lifecycleStage: 'first_buy', channelsMerged: ['offline_qr', 'miniprogram'],
+          tier: 'gold', joinedDays: 0, sunlightPoints: 0, lifecycleStage: 'first_buy', channelsMerged: ['offline_qr', 'miniprogram'],
           ltv90Days: 0, firstOrderValue: 0, verifiedPurchases: 0, marketingOptIn: wantsReminder, frequencyCapDays: 3, lastContactDay: null,
-          unlockedBenefits: [{ id: 'welcome_eggs', title: '入会鲜蛋礼', desc: '加入圣迪乐家庭会员，收下第一份晨光心意。', status: 'available' }],
+          unlockedBenefits: [],
         };
+        const welcomeBenefit: Benefit = { ...WELCOME_EGG_GIFT_BENEFIT, status: 'redeemed' };
+        grantWelcomeEggGift(member, welcomeBenefit);
+        member.unlockedBenefits.push(welcomeBenefit);
         if (roleTag === 'parents') unlockBenefit(member, FAMILY_CARE_BENEFIT);
         const household: Household = {
           id: `HH-SCAN-${seq}`, memberId: member.id, label: householdLabel.trim(), roleTag, recipientName: name, address: address.trim(),
@@ -724,7 +766,7 @@ export function createDomainStore(storage: StorageLike | null = resolveStorage()
         draft.households.push(household);
         draft.plans.push(plan);
         draft.cards.push(card);
-        const order = addOrder(draft, household, OMEGA_SKU_ID, 30, 'egg_card', deliverySlot.trim(), card.id);
+        const order = addOrder(draft, household, OMEGA_SKU_ID, 30, 'egg_card', deliverySlot.trim(), { eggCardId: card.id });
         card.redemptionHistory = [{ period: 1, dateText: formatDay(draft.currentDay), householdLabel: household.label,
           orderId: order.id, status: 'pending_ship' }];
         draft.activeMemberId = member.id;
@@ -742,7 +784,7 @@ export function createDomainStore(storage: StorageLike | null = resolveStorage()
           return failure('请选择有效且仍有可兑期数的蛋卡与收货家庭。');
         }
         if (!deliverySlot.trim()) return failure('请选择本期鲜蛋的配送时间。');
-        const order = addOrder(draft, household, card.skuId, card.eggsPerPeriod, 'egg_card', deliverySlot.trim(), card.id);
+        const order = addOrder(draft, household, card.skuId, card.eggsPerPeriod, 'egg_card', deliverySlot.trim(), { eggCardId: card.id });
         card.redeemedPeriods += 1;
         card.redemptionHistory.push({
           period: card.redeemedPeriods, dateText: formatDay(draft.currentDay), householdLabel: household.label,
@@ -811,14 +853,47 @@ export function createDomainStore(storage: StorageLike | null = resolveStorage()
     confirmOrderDelivered(orderId: string): ActionResult<Order> {
       return transact((draft) => receiveOrder(draft, orderId, 'consumer'));
     },
+    redeemPointsForEggBox(input: RedeemPointsForEggBoxInput = {}): ActionResult<Order> {
+      return transact((draft) => {
+        if (!isRecord(input)) return failure('请选择有效的收货家庭、鲜蛋商品和规格。');
+        const { householdId = draft.activeHouseholdId, skuId = OMEGA_SKU_ID, quantityEggs } = input;
+        const household = typeof householdId === 'string' ? ownedHousehold(draft, householdId) : undefined;
+        if (!household) return failure('请选择当前会员的收货家庭。');
+        const sku = typeof skuId === 'string' ? findSku(skuId) : undefined;
+        if (!sku) return failure('未找到该鲜蛋商品，请重新选择。');
+        const spec = quantityEggs === undefined ? sku.specs[0] : sku.specs.find((item) => item.quantityEggs === quantityEggs);
+        if (!spec) return failure('该商品没有这个规格，请重新选择。');
+        const member = memberFor(draft, household.memberId)!;
+        const gift = member.welcomeEggGift;
+        if (getWelcomeEggBenefit(member)?.status !== 'redeemed' || !gift) return failure('当前会员没有可抵扣的入会鲜蛋礼。');
+        if (gift.consumed) return failure('入会鲜蛋礼已用于抵扣。');
+        const pointsSpent = Math.min(gift.pointsGranted, spec.price * EGG_BOX_POINTS_PER_YUAN);
+        if (member.sunlightPoints < pointsSpent) return failure(`阳光值余额不足，抵扣需要 ${pointsSpent} 阳光值。`);
+        const discountAmount = Math.min(spec.price, pointsSpent / EGG_BOX_POINTS_PER_YUAN);
+        member.sunlightPoints -= pointsSpent;
+        gift.consumed = true;
+        const order = addOrder(draft, household, sku.id, spec.quantityEggs, 'welcome_egg_points',
+          DELIVERY_PREFERENCE_LABELS[household.deliveryPreference], { pointsDiscount: { discountAmount, pointsSpent } });
+        recordEvent(draft, 'consumer', 'order_created', '入会鲜蛋礼抵扣下单',
+          `${order.quantityEggs} 枚鲜蛋 · 原价 ¥${spec.price} · ${pointsSpent} 阳光值抵 ¥${discountAmount} · 实付 ¥${order.amount}`,
+          member.id, household, order.id);
+        return success(order, `已抵扣 ¥${discountAmount}，请留意冷链发货通知。`);
+      });
+    },
     redeemBenefit(benefitId: string): ActionResult<Benefit> {
       return transact((draft) => {
         const member = memberFor(draft, draft.activeMemberId)!;
         const benefit = member.unlockedBenefits.find((item) => item.id === benefitId);
         if (!benefit || benefit.status !== 'available') return failure('这份礼遇当前不可领取。');
-        benefit.status = 'redeemed';
+        const isWelcomeGift = benefitId === WELCOME_EGG_GIFT_BENEFIT.id;
+        if (isWelcomeGift) {
+          if (member.welcomeEggGift) return failure('入会鲜蛋礼已领取。');
+          grantWelcomeEggGift(member, benefit);
+        } else {
+          benefit.status = 'redeemed';
+        }
         recordEvent(draft, 'consumer', 'benefit_redeemed', '已领取会员礼遇', benefit.title, member.id, undefined, benefit.id);
-        return success(benefit, `已领取${benefit.title}。`);
+        return success(benefit, isWelcomeGift ? `已领取${benefit.title}，${WELCOME_EGG_GIFT_POINTS} 阳光值已到账。` : `已领取${benefit.title}。`);
       });
     },
     createServiceTicket(orderId: string, issueType: IssueType, description: string): ActionResult<ServiceTicket> {
@@ -984,6 +1059,14 @@ export function createDomainStore(storage: StorageLike | null = resolveStorage()
     },
 
     getCurrentMember: () => memberFor(state, state.activeMemberId)!,
+    getWelcomeEggGiftStatus(): WelcomeEggGiftStatus {
+      const member = memberFor(state, state.activeMemberId)!;
+      return {
+        claimed: getWelcomeEggBenefit(member)?.status === 'redeemed',
+        pointsGranted: member.welcomeEggGift?.pointsGranted ?? 0,
+        consumed: member.welcomeEggGift?.consumed ?? false,
+      };
+    },
     getCurrentHousehold: () => householdFor(state, state.activeHouseholdId)!,
     getMemberHouseholds: (memberId: string = state.activeMemberId) => state.households.filter((item) => item.memberId === memberId),
     getMemberOrders: (memberId: string = state.activeMemberId) => state.orders.filter((item) => item.memberId === memberId),
@@ -1030,11 +1113,11 @@ export const {
   getState, getServerSnapshot, subscribe, switchSide, switchPersona, advanceDays, resetDemoState,
   selectHousehold, addHousehold, updateHouseholdHabits, updateRhythmPlan, applyBundleToHousehold,
   stepRhythmPlan, togglePermission, submitReplenishmentFeedback, adjustHouseholdRemainingEggs, completeScanEggCardRedemption,
-  redeemEggCardPeriod, activateEggCardByPeel, transferEggCardGift, createQuickOrder, confirmOrderDelivered, redeemBenefit,
+  redeemEggCardPeriod, activateEggCardByPeel, transferEggCardGift, createQuickOrder, confirmOrderDelivered, redeemPointsForEggBox, redeemBenefit,
   createServiceTicket, createOverdueServiceEscalation, submitServiceRating, appendCustomerChatMessage, clearCustomerChat,
   submitCoCreationNote, queryTraceBatch, adminDispatchReminder, adminUpdateFrequencyCap,
   adminShipOrder, adminMarkOrderDelivered, adminResolveTicket, adminSendCardRenewalOffer, adminAdoptCoCreationNote,
-  getCurrentMember, getCurrentHousehold, getMemberHouseholds, getMemberOrders, getMemberCards, getMemberTickets, getMemberNotes,
+  getCurrentMember, getWelcomeEggGiftStatus, getCurrentHousehold, getMemberHouseholds, getMemberOrders, getMemberCards, getMemberTickets, getMemberNotes,
   getMemberTimeline, getRhythmPlan, getHouseholdProfile, getInventoryForecast, getTouchDecision, listHouseholds, getOverviewMetrics,
   getActionQueue, getProductSkus, getEggCardProduct, getTraceBatches, getReminderPreview,
   getNutritionBundles, getBundleCatalog, getBundleRecommendations, getOrderAfterSalesEligibility, getMemberChatMessages,

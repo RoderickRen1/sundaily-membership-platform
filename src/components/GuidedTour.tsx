@@ -1,35 +1,45 @@
-import React, { useCallback, useEffect, useLayoutEffect, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { ArrowLeft, ArrowRight, Sparkles } from 'lucide-react';
-import { TOUR_STORAGE_KEY, type Side, type TourSideState, type TourStepStatus } from '../domain';
+import { ArrowLeft, ArrowRight, Compass, Hand, Sparkles } from 'lucide-react';
+import type { Side, TourSideState, TourStepStatus } from '../domain';
 import type { AppRoute } from './Topbar';
 import { SPRING_SHEET } from '../styles/motion';
 
-export const TOUR_KEY = TOUR_STORAGE_KEY;
+export const CONSUMER_TOUR_DONE_KEY = 'sundaily_v32_c_tour_done';
+export const ADMIN_TOUR_DONE_KEY = 'sundaily_v32_b_tour_done';
 
 export type TourStatus = TourStepStatus;
 export type TourPersistence = TourSideState;
 
+function parseTourStatus(raw: string | null): TourStatus {
+  if (raw === 'completed' || raw === 'skipped') return raw;
+  if (raw === '1' || raw === 'true') return 'completed';
+  return 'pending';
+}
+
 export function readTourPersistence(): TourPersistence {
   try {
-    const raw = window.localStorage.getItem(TOUR_KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw) as Partial<TourPersistence>;
-      const valid = (v: unknown): v is TourStatus => v === 'pending' || v === 'completed' || v === 'skipped';
-      return {
-        consumer: valid(parsed.consumer) ? parsed.consumer : 'pending',
-        admin: valid(parsed.admin) ? parsed.admin : 'pending',
-      };
-    }
+    return {
+      consumer: parseTourStatus(window.localStorage.getItem(CONSUMER_TOUR_DONE_KEY)),
+      admin: parseTourStatus(window.localStorage.getItem(ADMIN_TOUR_DONE_KEY)),
+    };
   } catch {
-    // ignore storage errors
+    return { consumer: 'pending', admin: 'pending' };
   }
-  return { consumer: 'pending', admin: 'pending' };
 }
 
 export function writeTourPersistence(next: TourPersistence): void {
   try {
-    window.localStorage.setItem(TOUR_KEY, JSON.stringify(next));
+    if (next.consumer === 'pending') {
+      window.localStorage.removeItem(CONSUMER_TOUR_DONE_KEY);
+    } else {
+      window.localStorage.setItem(CONSUMER_TOUR_DONE_KEY, next.consumer);
+    }
+    if (next.admin === 'pending') {
+      window.localStorage.removeItem(ADMIN_TOUR_DONE_KEY);
+    } else {
+      window.localStorage.setItem(ADMIN_TOUR_DONE_KEY, next.admin);
+    }
   } catch {
     // ignore storage errors
   }
@@ -46,7 +56,8 @@ interface TourStep {
   route: AppRoute;
   anchor: string;
   title: string;
-  body: string;
+  whatFor: string;
+  howToUse: string;
   cta: string;
 }
 
@@ -55,32 +66,54 @@ const CONSUMER_STEPS: TourStep[] = [
     id: 'c1',
     route: '/c/home',
     anchor: 'c-home-predict',
-    title: '一眼看懂家里还剩多少蛋',
-    body: '这里会按你家人数自动估算余量与补货窗口。点一下「正好需要」或「还有库存」，系统立刻重新校准，绝不盲目催单。',
+    title: '首页 · 会员总览与余量预测',
+    whatFor: '一眼看清家里还剩几枚蛋、大概何时该补货，不用自己记日子。',
+    howToUse: '点右侧「正好需要 / 还有库存」一键校准节奏，或点「立即预约鲜蛋」快速补给。',
     cta: '下一步',
   },
   {
     id: 'c2',
     route: '/c/rhythm',
-    anchor: 'c-rhythm-bundles',
-    title: '按家庭结构，一眼选对营养蛋',
-    body: '不确定买哪款？这里按「全家福、儿童、成人、青老年」配好了组合。点开即可一键应用到补给计划，还能直接给「爸妈的家」配好减胆固醇蛋。',
+    anchor: 'c-rhythm-tray',
+    title: '家庭补给 · 互动鲜蛋托与自由选蛋',
+    whatFor: '直观记录家里和爸妈家的鲜蛋余量，挑最省心的补货方式。',
+    howToUse: '点蛋托里的鸡蛋、拖滑杆或点「早餐吃了 2 枚」更新余量；下面选「轻问一句 / 定期鲜达」和未来 30 天送蛋日，右侧选蛋下单。',
     cta: '下一步',
   },
   {
     id: 'c3',
     route: '/c/card',
     anchor: 'c-card-sundial',
-    title: '日晷蛋卡：约蛋、绑卡、送亲友',
-    body: '点一下即可预约本期鲜蛋，小蛋黄磁贴会滑向下一期；上方还能体验「轻揭易撕贴绑新卡」和「日出破壳心意转赠」。',
+    title: '日晷蛋卡 · 12 期年卡管理与礼赠',
+    whatFor: '集中查看实体/电子年卡的 12 期兑换进度、有效期与礼赠状态。',
+    howToUse: '随时预约本期冷链发蛋，也可体验「轻揭易撕贴绑新卡」或给亲友送一份鲜蛋祝福。',
     cta: '下一步',
   },
   {
     id: 'c4',
+    route: '/c/trace',
+    anchor: 'c-trace-panel',
+    title: '品质溯源 · 每枚鲜蛋的安心档案',
+    whatFor: '查产地牧场、蛋鸡日龄、48h 冷链温控与 NSF 可生食 / 无抗双认证。',
+    howToUse: '点选上方近期批次或输入蛋壳喷码看 5 步全链路质检，顶部还可切到「完美煮蛋时间尺」。',
+    cta: '下一步',
+  },
+  {
+    id: 'c5',
+    route: '/c/account',
+    anchor: 'c-account-overview',
+    title: '我的与售后客服 · 礼遇与破损兜底',
+    whatFor: '查全渠道订单、阳光值与会员礼遇，提供山姆式破损极速兜底。',
+    howToUse: '入会礼积分可直接抵扣买下一盒蛋；遇破损或超期订单，点「售后中心」或右上角耳机图标直连鲜蛋云管家。',
+    cta: '下一步',
+  },
+  {
+    id: 'c6',
     route: '/c/home',
     anchor: 'topbar-side-switch',
-    title: '随时切到运营台，看实时联动',
-    body: '你在消费者端的每一次选套餐、约蛋或反馈，都会毫秒级同步到内部运营台。点这里随时切换视角，旁边的「?」可随时重温引导。',
+    title: '运营台联动 · 一键切换 C/B 双端',
+    whatFor: '随时切换消费者端与内部运营台，直观体验全域实时数据联动。',
+    howToUse: '点右上角「运营台」即可切到 B 端，你在 C 端刚领的礼、下的单、提的售后都会实时同步展示。',
     cta: '开始体验',
   },
 ];
@@ -90,32 +123,36 @@ const ADMIN_STEPS: TourStep[] = [
     id: 'b1',
     route: '/b/overview',
     anchor: 'b-overview-queue',
-    title: '每天先看这：P0 售后永远置顶',
-    body: '运营台已按优先级自动排好今日待办——破损售后永远排在 P0 第一位，其次是待发鲜蛋、补货窗家庭与续卡提醒，点按钮就能直接处理。',
+    title: '经营概览 · P0 售后永远置顶',
+    whatFor: '运营台已按优先级排好今日待办，破损售后永远排在 P0 第一位。',
+    howToUse: '直接点右侧按钮处理破损理赔、冷链发出、补货提醒与续卡礼遇，右侧实时流同步 C 端动态。',
     cta: '下一步',
   },
   {
     id: 'b2',
     route: '/b/households',
     anchor: 'b-households-profile',
-    title: '看清一个家庭的 360° 全貌',
-    body: '同一家庭跨平台的记录合并在 OneID 档案里；「我的家 / 爸妈的家」各自独立看消耗曲线，C 端刚选的人群套餐标签也会实时亮在这里。',
+    title: '家庭档案 · OneID 360° 全貌',
+    whatFor: '把同一家庭跨平台订单与「我的家 / 爸妈的家」消耗曲线合并在一处查看。',
+    howToUse: '左侧切换不同家庭，查看人群营养套餐标签、历史订单与实时消耗预测。',
     cta: '下一步',
   },
   {
     id: 'b3',
     route: '/b/decisions',
     anchor: 'b-decisions-guardrails',
-    title: '6 步信任护栏：该问才问，绝不打扰',
-    body: '只要有在办售后、未授权、在途订单或仍在频控内，发送按钮会被系统自动锁定；全部通过才会放行，点一下就能向 C 端发送温和询问。',
+    title: '智能触达 · 6 步信任护栏',
+    whatFor: '该问才问、绝不打扰——有在办售后、未授权或频控内会自动锁定发送。',
+    howToUse: '查看 6 项护栏判定结果，全部放行后点一下即可向 C 端发送温和补货询问。',
     cta: '下一步',
   },
   {
     id: 'b4',
     route: '/b/fulfillment',
     anchor: 'b-fulfillment-tabs',
-    title: '发货与理赔，一步实时回写 C 端',
-    body: '在这里处理冷链发出、送达签收、续卡礼与售后理赔：签收会自动给 C 端家庭回补库存，售后结案后触达静默也会自动解禁。',
+    title: '履约工单 · 发货与理赔即时回写',
+    whatFor: '集中处理鲜蛋冷链发货、送达签收、蛋卡续约与极速理赔工单。',
+    howToUse: '点「冷链发出 / 确认送达」自动回补 C 端家庭库存，结案售后立即解禁触达静默。',
     cta: '开始今日运营',
   },
 ];
@@ -145,82 +182,121 @@ interface GuidedTourProps {
 }
 
 const PAD = 8;
-const CARD_W = 360;
-const CARD_H_EST = 228;
+const CARD_W_DEFAULT = 392;
+const CARD_H_DEFAULT = 310;
 const SAFE_MARGIN = 16;
+const GAP = 16;
 
-function computePlacement(rect: TargetRect, vw: number, vh: number): CoachmarkPosition {
+function boxesOverlap(
+  a: { left: number; top: number; right: number; bottom: number },
+  b: { left: number; top: number; right: number; bottom: number },
+): boolean {
+  return !(a.right <= b.left || a.left >= b.right || a.bottom <= b.top || a.top >= b.bottom);
+}
+
+function computePlacement(
+  rect: TargetRect,
+  vw: number,
+  vh: number,
+  cardW: number,
+  cardH: number,
+  preferBottomFirst: boolean,
+): CoachmarkPosition {
   if (vw <= 768) {
-    return { placement: 'mobile', left: 12, top: Math.max(80, vh - 260) };
+    return { placement: 'mobile', left: 12, top: Math.max(80, vh - cardH - 16) };
   }
 
-  // Tall element (>62% viewport height) -> dock neatly bottom-right without obstructing
-  if (rect.height > vh * 0.62) {
-    return {
-      placement: 'dock-br',
-      left: Math.max(SAFE_MARGIN, vw - CARD_W - 24),
-      top: Math.max(SAFE_MARGIN, vh - CARD_H_EST - 24),
-    };
-  }
+  const effectiveW = Math.min(cardW, vw - SAFE_MARGIN * 2);
+  const effectiveH = Math.min(cardH, vh - SAFE_MARGIN * 2);
 
   const cx = rect.x + rect.width / 2;
   const cy = rect.y + rect.height / 2;
-  const clampX = (x: number) => Math.max(SAFE_MARGIN, Math.min(vw - CARD_W - SAFE_MARGIN, x));
-  const clampY = (y: number) => Math.max(SAFE_MARGIN, Math.min(vh - CARD_H_EST - SAFE_MARGIN, y));
+  const clampX = (x: number) => Math.max(SAFE_MARGIN, Math.min(vw - effectiveW - SAFE_MARGIN, x));
+  const clampY = (y: number) => Math.max(SAFE_MARGIN, Math.min(vh - effectiveH - SAFE_MARGIN, y));
 
-  // 1. Bottom
-  if (rect.y + rect.height + 16 + CARD_H_EST <= vh - SAFE_MARGIN) {
-    const left = clampX(cx - CARD_W / 2);
-    const arrowLeft = Math.max(24, Math.min(CARD_W - 36, cx - left - 6));
+  const targetBox = {
+    left: rect.x - 4,
+    top: rect.y - 4,
+    right: rect.x + rect.width + 4,
+    bottom: rect.y + rect.height + 4,
+  };
+
+  const tryBottom = (): CoachmarkPosition | null => {
+    const top = rect.y + rect.height + GAP;
+    if (top + effectiveH > vh - SAFE_MARGIN) return null;
+    const left = clampX(cx - effectiveW / 2);
+    const arrowLeft = Math.max(24, Math.min(effectiveW - 36, cx - left - 6));
     return {
       placement: 'bottom',
       left,
-      top: rect.y + rect.height + 14,
+      top,
       arrowStyle: { top: -6, left: arrowLeft, borderRight: 'none', borderBottom: 'none' },
     };
-  }
+  };
 
-  // 2. Top
-  if (rect.y - 16 - CARD_H_EST >= SAFE_MARGIN) {
-    const left = clampX(cx - CARD_W / 2);
-    const arrowLeft = Math.max(24, Math.min(CARD_W - 36, cx - left - 6));
+  const tryTop = (): CoachmarkPosition | null => {
+    const top = rect.y - GAP - effectiveH;
+    if (top < SAFE_MARGIN) return null;
+    const left = clampX(cx - effectiveW / 2);
+    const arrowLeft = Math.max(24, Math.min(effectiveW - 36, cx - left - 6));
     return {
       placement: 'top',
       left,
-      top: rect.y - CARD_H_EST - 14,
+      top,
       arrowStyle: { bottom: -6, left: arrowLeft, borderLeft: 'none', borderTop: 'none' },
     };
-  }
+  };
 
-  // 3. Right
-  if (rect.x + rect.width + 16 + CARD_W <= vw - SAFE_MARGIN) {
-    const top = clampY(cy - CARD_H_EST / 2);
-    const arrowTop = Math.max(24, Math.min(CARD_H_EST - 36, cy - top - 6));
+  const tryRight = (): CoachmarkPosition | null => {
+    const left = rect.x + rect.width + GAP;
+    if (left + effectiveW > vw - SAFE_MARGIN) return null;
+    const top = clampY(cy - effectiveH / 2);
+    const arrowTop = Math.max(28, Math.min(effectiveH - 36, cy - top - 6));
     return {
       placement: 'right',
-      left: rect.x + rect.width + 14,
+      left,
       top,
       arrowStyle: { left: -6, top: arrowTop, borderTop: 'none', borderRight: 'none' },
     };
-  }
+  };
 
-  // 4. Left
-  if (rect.x - 16 - CARD_W >= SAFE_MARGIN) {
-    const top = clampY(cy - CARD_H_EST / 2);
-    const arrowTop = Math.max(24, Math.min(CARD_H_EST - 36, cy - top - 6));
+  const tryLeft = (): CoachmarkPosition | null => {
+    const left = rect.x - GAP - effectiveW;
+    if (left < SAFE_MARGIN) return null;
+    const top = clampY(cy - effectiveH / 2);
+    const arrowTop = Math.max(28, Math.min(effectiveH - 36, cy - top - 6));
     return {
       placement: 'left',
-      left: rect.x - CARD_W - 14,
+      left,
       top,
       arrowStyle: { right: -6, top: arrowTop, borderBottom: 'none', borderLeft: 'none' },
     };
+  };
+
+  const attempts = preferBottomFirst
+    ? [tryBottom, tryLeft, tryRight, tryTop]
+    : [tryLeft, tryRight, tryBottom, tryTop];
+
+  for (const fn of attempts) {
+    const candidate = fn();
+    if (!candidate) continue;
+    const cardBox = {
+      left: candidate.left,
+      top: candidate.top,
+      right: candidate.left + effectiveW,
+      bottom: candidate.top + effectiveH,
+    };
+    if (!boxesOverlap(cardBox, targetBox)) {
+      return candidate;
+    }
   }
 
-  // Fallback dock bottom-right
+  // Fallback: dock bottom-right or bottom-left away from target center
+  const dockLeft = cx > vw * 0.55 ? SAFE_MARGIN + 8 : Math.max(SAFE_MARGIN, vw - effectiveW - 24);
   return {
     placement: 'dock-br',
-    left: Math.max(SAFE_MARGIN, vw - CARD_W - 24),
-    top: Math.max(SAFE_MARGIN, vh - CARD_H_EST - 24),
+    left: dockLeft,
+    top: Math.max(SAFE_MARGIN, vh - effectiveH - 24),
   };
 }
 
@@ -228,73 +304,125 @@ export function GuidedTour({ open, side, route, onNavigate, onFinish }: GuidedTo
   const steps = side === 'consumer' ? CONSUMER_STEPS : ADMIN_STEPS;
   const [stepIndex, setStepIndex] = useState(0);
   const [rect, setRect] = useState<TargetRect | null>(null);
+  const [cardSize, setCardSize] = useState({ w: CARD_W_DEFAULT, h: CARD_H_DEFAULT });
   const [viewport, setViewport] = useState(() => ({
     w: typeof window !== 'undefined' ? window.innerWidth : 1440,
     h: typeof window !== 'undefined' ? window.innerHeight : 900,
   }));
+  const coachmarkRef = useRef<HTMLDivElement | null>(null);
 
   const currentStep = steps[Math.min(stepIndex, steps.length - 1)];
 
-  // Reset step index when tour opens or side changes
+  // Reset to step 0 whenever tour opens or side changes
   useEffect(() => {
-    if (open) setStepIndex(0);
+    if (open) {
+      setStepIndex(0);
+      setRect(null);
+    }
   }, [open, side]);
 
   // Navigate to step's route if needed
   useEffect(() => {
     if (!open || !currentStep) return;
     if (route !== currentStep.route) {
+      setRect(null);
       onNavigate(currentStep.route);
     }
   }, [open, currentStep, route, onNavigate]);
 
+  // Measure coachmark card size dynamically so clamping never clips buttons
+  useLayoutEffect(() => {
+    if (!open || !coachmarkRef.current) return;
+    const el = coachmarkRef.current;
+    const measureCard = () => {
+      const w = el.offsetWidth || CARD_W_DEFAULT;
+      const h = el.offsetHeight || CARD_H_DEFAULT;
+      setCardSize((prev) => (Math.abs(prev.w - w) > 2 || Math.abs(prev.h - h) > 2 ? { w, h } : prev));
+    };
+    measureCard();
+    const raf = window.requestAnimationFrame(measureCard);
+    return () => window.cancelAnimationFrame(raf);
+  }, [open, stepIndex, side, viewport.w]);
+
   const measureAnchor = useCallback(
-    (shouldScroll: boolean) => {
-      if (!open || !currentStep) return;
+    (shouldScroll: boolean): boolean => {
+      if (!open || !currentStep) return false;
+      if (route !== currentStep.route) return false;
+
       const el = document.querySelector<HTMLElement>(`[data-tour="${currentStep.anchor}"]`);
-      if (!el) return;
+      if (!el) return false;
 
       const vw = window.innerWidth;
       const vh = window.innerHeight;
       setViewport({ w: vw, h: vh });
 
-      if (shouldScroll) {
-        const rawRect = el.getBoundingClientRect();
-        const isTopbar = currentStep.anchor.startsWith('topbar-');
-        if (!isTopbar) {
-          if (vw <= 768) {
-            // Mobile: position target comfortably in upper viewport below topbar
-            const targetY = Math.max(0, window.scrollY + rawRect.top - 78);
-            window.scrollTo({ top: targetY, behavior: 'smooth' });
-          } else if (rawRect.top < 86 || rawRect.bottom > vh - 40) {
-            const targetY = Math.max(0, window.scrollY + rawRect.top - 96);
-            window.scrollTo({ top: targetY, behavior: 'smooth' });
+      const initialBox = el.getBoundingClientRect();
+      if (initialBox.width < 10 || initialBox.height < 10) return false;
+
+      const isTopbar = currentStep.anchor.startsWith('topbar-');
+      if (shouldScroll && !isTopbar) {
+        if (vw <= 768) {
+          const targetY = Math.max(0, window.scrollY + initialBox.top - 76);
+          window.scrollTo({ top: targetY, behavior: 'auto' });
+        } else {
+          const needsScroll = initialBox.top < 88 || initialBox.bottom > vh - 40;
+          if (needsScroll) {
+            const targetY = Math.max(0, window.scrollY + initialBox.top - 104);
+            window.scrollTo({ top: targetY, behavior: 'auto' });
           }
         }
       }
 
       const b = el.getBoundingClientRect();
-      const clampedHeight = vw <= 768 ? Math.min(b.height, vh * 0.44) : Math.min(b.height, vh - 108);
+      const maxH = vw <= 768 ? Math.min(b.height, vh * 0.34) : Math.min(b.height, vh - 120);
+      const clampedTop = Math.max(6, b.top - PAD);
+      const maxVisibleH = Math.max(40, Math.min(maxH + PAD * 2, vh - clampedTop - 12));
+
       setRect({
         x: Math.max(4, b.left - PAD),
-        y: Math.max(4, b.top - PAD),
+        y: clampedTop,
         width: Math.min(vw - 8, b.width + PAD * 2),
-        height: Math.max(40, clampedHeight + PAD * 2),
+        height: maxVisibleH,
       });
+      return true;
     },
-    [open, currentStep],
+    [open, currentStep, route],
   );
 
-  // Measure after route transition settles
-  useLayoutEffect(() => {
+  // Wait for new route DOM + Framer Motion settle, then measure accurately
+  useEffect(() => {
     if (!open || !currentStep) return;
-    const t1 = window.setTimeout(() => measureAnchor(true), 260);
-    const t2 = window.setTimeout(() => measureAnchor(false), 560);
-    const t3 = window.setTimeout(() => measureAnchor(false), 820);
+    if (route !== currentStep.route) {
+      setRect(null);
+      return;
+    }
+
+    let scrolled = false;
+    let settledCount = 0;
+
+    const tryMeasure = () => {
+      const ok = measureAnchor(!scrolled);
+      if (ok) {
+        scrolled = true;
+        settledCount += 1;
+      }
+    };
+
+    tryMeasure();
+    const poll = window.setInterval(() => {
+      tryMeasure();
+      if (settledCount >= 6) {
+        window.clearInterval(poll);
+      }
+    }, 80);
+
+    const tLate = window.setTimeout(() => measureAnchor(false), 420);
+    const tFinal = window.setTimeout(() => measureAnchor(false), 760);
+
     return () => {
-      window.clearTimeout(t1);
-      window.clearTimeout(t2);
-      window.clearTimeout(t3);
+      window.clearInterval(poll);
+      window.clearTimeout(tLate);
+      window.clearTimeout(tFinal);
     };
   }, [open, currentStep, route, measureAnchor]);
 
@@ -320,15 +448,20 @@ export function GuidedTour({ open, side, route, onNavigate, onFinish }: GuidedTo
 
   const handleNext = useCallback(() => {
     if (stepIndex < steps.length - 1) {
+      setRect(null);
       setStepIndex((i) => i + 1);
     } else {
+      if (side === 'consumer') onNavigate('/c/home');
       if (side === 'admin') onNavigate('/b/overview');
       onFinish('completed');
     }
   }, [stepIndex, steps.length, side, onNavigate, onFinish]);
 
   const handlePrev = useCallback(() => {
-    if (stepIndex > 0) setStepIndex((i) => i - 1);
+    if (stepIndex > 0) {
+      setRect(null);
+      setStepIndex((i) => i - 1);
+    }
   }, [stepIndex]);
 
   const handleSkip = useCallback(() => {
@@ -354,11 +487,18 @@ export function GuidedTour({ open, side, route, onNavigate, onFinish }: GuidedTo
     return () => window.removeEventListener('keydown', onKey);
   }, [open, handleNext, handlePrev, handleSkip]);
 
+  const preferBottom = currentStep ? currentStep.anchor.startsWith('topbar-') || currentStep.anchor === 'c-trace-panel' : false;
+
   const pos: CoachmarkPosition = rect
-    ? computePlacement(rect, viewport.w, viewport.h)
-    : { placement: viewport.w <= 768 ? 'mobile' : 'dock-br', left: Math.max(16, viewport.w - CARD_W - 24), top: Math.max(90, viewport.h - CARD_H_EST - 24) };
+    ? computePlacement(rect, viewport.w, viewport.h, cardSize.w, cardSize.h, preferBottom)
+    : {
+        placement: viewport.w <= 768 ? 'mobile' : 'dock-br',
+        left: Math.max(SAFE_MARGIN, viewport.w - cardSize.w - 24),
+        top: Math.max(90, viewport.h - cardSize.h - 24),
+      };
 
   const isMobile = pos.placement === 'mobile';
+  const progressPct = Math.round(((stepIndex + 1) / steps.length) * 100);
 
   return (
     <AnimatePresence>
@@ -366,13 +506,14 @@ export function GuidedTour({ open, side, route, onNavigate, onFinish }: GuidedTo
         <motion.div
           key="guided-tour-root"
           className="tour-overlay-root"
+          data-testid="guided-tour-overlay"
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           transition={{ duration: 0.2 }}
           aria-modal="true"
           role="dialog"
-          aria-label={side === 'consumer' ? '消费者端首次使用引导' : '运营台首次使用引导'}
+          aria-label={side === 'consumer' ? '消费者端 6 步操作引导' : '运营台操作引导'}
         >
           {/* Warm Deep Coffee Semi-Transparent SVG Spotlight Mask */}
           <svg className="tour-mask-svg" aria-hidden="true">
@@ -402,7 +543,7 @@ export function GuidedTour({ open, side, route, onNavigate, onFinish }: GuidedTo
             />
           </svg>
 
-          {/* Clickable Backdrop Outside Highlight (does not swallow coachmark clicks) */}
+          {/* Clickable Backdrop Outside Highlight */}
           <div
             style={{ position: 'fixed', inset: 0, zIndex: 85 }}
             onClick={(e) => {
@@ -428,8 +569,10 @@ export function GuidedTour({ open, side, route, onNavigate, onFinish }: GuidedTo
 
           {/* Warm Frosted Glass Coachmark Card */}
           <motion.div
+            ref={coachmarkRef}
             key={`${side}-${currentStep.id}`}
             className={`tour-coachmark ${isMobile ? 'mobile-sheet' : ''}`}
+            data-testid="guided-tour-card"
             initial={{ opacity: 0, scale: 0.95, y: 10 }}
             animate={{
               opacity: 1,
@@ -445,10 +588,11 @@ export function GuidedTour({ open, side, route, onNavigate, onFinish }: GuidedTo
               <span className="tour-coachmark-arrow" style={pos.arrowStyle} aria-hidden="true" />
             )}
 
+            {/* Header: Step Counter + Skip */}
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
-              <span className="chip chip-orange tabular" style={{ fontSize: 11.5 }}>
+              <span className="chip chip-orange tabular" style={{ fontSize: 12, fontWeight: 600 }}>
                 <Sparkles size={12} />
-                {side === 'consumer' ? '消费者端引导' : '运营台上手'} · {stepIndex + 1} / {steps.length}
+                第 {stepIndex + 1} / {steps.length} 步
               </span>
               <button
                 type="button"
@@ -465,24 +609,53 @@ export function GuidedTour({ open, side, route, onNavigate, onFinish }: GuidedTo
               </button>
             </div>
 
-            <div className="tour-dots" aria-hidden="true">
-              {steps.map((s, idx) => (
-                <span
-                  key={s.id}
-                  className={`tour-dot ${idx === stepIndex ? 'active' : idx < stepIndex ? 'done' : ''}`}
-                />
-              ))}
+            {/* Progress Bar + Dots */}
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+              <div className="tour-progress-track" aria-hidden="true">
+                <div className="tour-progress-fill" style={{ width: `${progressPct}%` }} />
+              </div>
+              <div className="tour-dots" aria-hidden="true">
+                {steps.map((s, idx) => (
+                  <span
+                    key={s.id}
+                    className={`tour-dot ${idx === stepIndex ? 'active' : idx < stepIndex ? 'done' : ''}`}
+                  />
+                ))}
+              </div>
             </div>
 
-            <div>
-              <h3 style={{ margin: 0, fontSize: 17, fontWeight: 600, letterSpacing: '-0.01em', color: 'var(--ink-primary)' }}>
-                {currentStep.title}
-              </h3>
-              <p style={{ margin: '7px 0 0', fontSize: 13.5, lineHeight: 1.6, color: 'var(--ink-secondary)' }}>
-                {currentStep.body}
-              </p>
+            {/* Page Title */}
+            <h3
+              style={{
+                margin: 0,
+                fontSize: 17.5,
+                fontWeight: 600,
+                letterSpacing: '-0.01em',
+                color: 'var(--ink-primary)',
+                lineHeight: 1.3,
+              }}
+            >
+              {currentStep.title}
+            </h3>
+
+            {/* Two Clear Plain-Language Guidance Blocks */}
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+              <div className="tour-field-card">
+                <div className="tour-field-label">
+                  <Compass size={12} /> 这一页是干嘛的
+                </div>
+                <p className="tour-field-text">{currentStep.whatFor}</p>
+              </div>
+
+              <div className="tour-field-card action">
+                <div className="tour-field-label action">
+                  <Hand size={12} /> 你可以怎么点
+                </div>
+                <p className="tour-field-text">{currentStep.howToUse}</p>
+              </div>
             </div>
 
+            {/* Navigation Footer */}
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, marginTop: 2 }}>
               {stepIndex > 0 ? (
                 <button

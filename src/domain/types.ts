@@ -7,6 +7,7 @@ export interface Member {
   tier: 'silver' | 'gold' | 'black'; // 成长等级
   joinedDays: number;                // 入会天数，如 142
   sunlightPoints: number;            // 阳光值积分，如 1280
+  welcomeEggGift?: WelcomeEggGiftGrant;
   lifecycleStage: 'visitor' | 'member' | 'first_buy' | 'repeat' | 'loyal';
   channelsMerged: Array<'douyin' | 'tmall' | 'jd' | 'miniprogram' | 'offline_qr'>;
   ltv90Days: number;                 // 90 天全域家庭累计消费（元）
@@ -21,6 +22,15 @@ export interface Member {
     desc: string;
     status: 'locked' | 'available' | 'redeemed';
   }>;
+}
+
+export interface WelcomeEggGiftGrant {
+  pointsGranted: number;
+  consumed: boolean;
+}
+
+export interface WelcomeEggGiftStatus extends WelcomeEggGiftGrant {
+  claimed: boolean;
 }
 
 // 2. 家庭子档案（支持 Multi-Home：我的家 / 爸妈的家 / 亲友家）
@@ -182,7 +192,7 @@ export interface Order {
   memberId: string;
   householdId: string;
   householdLabel: string;
-  source: 'rhythm_reorder' | 'rhythm_plan' | 'egg_card' | 'tmall_sync' | 'jd_sync' | 'douyin_sync' | 'offline_store_sync';
+  source: 'rhythm_reorder' | 'rhythm_plan' | 'egg_card' | 'welcome_egg_points' | 'tmall_sync' | 'jd_sync' | 'douyin_sync' | 'offline_store_sync';
   channelType?: OrderChannelType;
   storeName?: string;
   afterSalesWindowDays?: number;
@@ -190,6 +200,9 @@ export interface Order {
   skuName: string;
   quantityEggs: number;              // 10 | 20 | 30
   amount: number;                    // 实付金额（蛋卡兑蛋为 0，展示"蛋卡抵扣"）
+  originalAmount?: number;           // 抵扣前金额（元）
+  discountAmount?: number;           // 阳光值抵扣金额（元）
+  pointsSpent?: number;
   status: 'pending_ship' | 'shipping' | 'delivered' | 'cancelled' | 'refunded';
   createdAtText: string;
   createdDay: number;
@@ -304,6 +317,11 @@ export type RhythmPlanStep = 'defer_3d' | 'skip' | 'pause' | 'resume' | 'cancel'
 export type EggCardGiftInput = Pick<NonNullable<EggCard['giftInfo']>, 'toName' | 'fromName' | 'blessing'>;
 export type CoCreationInput = Pick<CoCreationNote, 'topic' | 'content' | 'interestNewProduct'> & { householdId?: string };
 export type QuickOrderSource = Extract<Order['source'], 'rhythm_reorder' | 'rhythm_plan'>;
+export interface RedeemPointsForEggBoxInput {
+  householdId?: string;
+  skuId?: string;
+  quantityEggs?: ProductSku['specs'][number]['quantityEggs'];
+}
 export type OrderSource = Order['source'];
 export type IssueType = ServiceTicket['issueType'];
 export type ResolutionAction = NonNullable<ServiceTicket['resolution']>['action'];
