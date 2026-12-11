@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { ScanLine, ShieldCheck, ThermometerSnowflake, CheckCircle2, Flame, Search } from 'lucide-react';
 import { domainStore, TRACE_BATCHES, type TraceBatch } from '../../domain';
 import { EggTimer } from '../../components/EggTimer';
+import { SegmentedGlass } from '../../components/SegmentedGlass';
 
 type TraceTab = 'trace' | 'kitchen';
 
@@ -66,38 +67,27 @@ export function TracePage() {
   };
 
   return (
-    <div className="page-enter">
+    <div>
       <div className="page-header">
         <div>
           <h1 className="page-title">品质溯源 & 晨光厨房</h1>
           <p className="page-subtitle">一蛋一码查清每一枚鲜蛋的基地与冷链，也把 6/8/10 分钟完美煮蛋带进日常餐桌。</p>
         </div>
 
-        <div className="segmented-glass" role="tablist" aria-label="溯源与厨房切换">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === 'trace'}
-            className={`segmented-btn ${tab === 'trace' ? 'active' : ''}`}
-            onClick={() => setTab('trace')}
-          >
-            <ShieldCheck size={14} /> 一蛋一码 · 品质溯源
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === 'kitchen'}
-            className={`segmented-btn ${tab === 'kitchen' ? 'active' : ''}`}
-            onClick={() => setTab('kitchen')}
-          >
-            <Flame size={14} /> 完美煮蛋时间尺 & 早餐
-          </button>
-        </div>
+        <SegmentedGlass
+          layoutId="trace-page-tabs"
+          ariaLabel="溯源与厨房切换"
+          value={tab}
+          onChange={setTab}
+          options={[
+            { value: 'trace', label: '一蛋一码 · 品质溯源', icon: <ShieldCheck size={14} /> },
+            { value: 'kitchen', label: '完美煮蛋时间尺 & 早餐', icon: <Flame size={14} /> },
+          ]}
+        />
       </div>
 
       {tab === 'trace' ? (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
-          {/* Warm Frosted Glass Search Bar (Reference UI Input Style) */}
           <section className="glass-card" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
             <form
               onSubmit={(e) => {
@@ -146,7 +136,6 @@ export function TracePage() {
 
           {batch && (
             <>
-              {/* 5-Step Traceability Timeline */}
               <section className="glass-card" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
                   <div>
@@ -194,7 +183,6 @@ export function TracePage() {
                 </div>
               </section>
 
-              {/* 4 Real Traceability Photos */}
               <section className="glass-card">
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14, flexWrap: 'wrap', gap: 8 }}>
                   <div>
@@ -211,7 +199,6 @@ export function TracePage() {
                         <img
                           src={photo.src}
                           alt={photo.title}
-                          loading="lazy"
                           style={{ width: '100%', aspectRatio: '16 / 10', objectFit: 'cover', display: 'block' }}
                         />
                       </div>

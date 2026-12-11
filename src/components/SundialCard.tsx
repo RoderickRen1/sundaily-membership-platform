@@ -1,6 +1,9 @@
 import React, { useState } from 'react';
+import { motion } from 'framer-motion';
 import { Sparkles, Eye } from 'lucide-react';
 import type { EggCard } from '../domain';
+import { SPRING_SHEET } from '../styles/motion';
+import { SegmentedGlass } from './SegmentedGlass';
 
 interface SundialCardProps {
   card: EggCard;
@@ -29,7 +32,7 @@ export function SundialCard({ card, compact = false }: SundialCardProps) {
     };
   });
 
-  const activePoint = points[Math.max(0, (redeemed > 0 ? redeemed - 1 : 0))];
+  const activePoint = points[Math.max(0, redeemed > 0 ? redeemed - 1 : 0)];
 
   if (compact) {
     return (
@@ -58,32 +61,19 @@ export function SundialCard({ card, compact = false }: SundialCardProps) {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-        <div className="segmented-glass">
-          <button
-            type="button"
-            className={`segmented-btn ${viewMode === 'interactive' ? 'active' : ''}`}
-            onClick={() => setViewMode('interactive')}
-            style={{ padding: '6px 12px', fontSize: 12.5 }}
-          >
-            <Sparkles size={13} /> 陶瓷日晷互动面
-          </button>
-          <button
-            type="button"
-            className={`segmented-btn ${viewMode === 'fridge' ? 'active' : ''}`}
-            onClick={() => setViewMode('fridge')}
-            style={{ padding: '6px 12px', fontSize: 12.5 }}
-          >
-            <Eye size={13} /> 冰箱 NFC 场景
-          </button>
-          <button
-            type="button"
-            className={`segmented-btn ${viewMode === 'detail' ? 'active' : ''}`}
-            onClick={() => setViewMode('detail')}
-            style={{ padding: '6px 12px', fontSize: 12.5 }}
-          >
-            实体正反精修
-          </button>
-        </div>
+        <SegmentedGlass
+          layoutId="sundial-view-mode"
+          compact
+          role="group"
+          ariaLabel="日晷蛋卡视图切换"
+          value={viewMode}
+          onChange={setViewMode}
+          options={[
+            { value: 'interactive', label: '陶瓷日晷互动面', icon: <Sparkles size={13} /> },
+            { value: 'fridge', label: '冰箱 NFC 场景', icon: <Eye size={13} /> },
+            { value: 'detail', label: '实体正反精修' },
+          ]}
+        />
         <span className="chip chip-orange tabular">
           已兑 {redeemed} / {total} 期
         </span>
@@ -181,18 +171,34 @@ export function SundialCard({ card, compact = false }: SundialCardProps) {
                 </g>
               ))}
 
-              {/* Sliding Amber Yolk Magnet */}
+              {/* Smooth Spring Sliding Amber Yolk Magnet */}
               {redeemed > 0 && (
-                <g style={{ transition: 'transform 600ms cubic-bezier(0.22, 1, 0.36, 1)' }}>
+                <motion.g
+                  initial={false}
+                  animate={{ x: activePoint.x, y: activePoint.y }}
+                  transition={SPRING_SHEET}
+                >
+                  <motion.circle
+                    key={`ripple-${card.id}-${redeemed}`}
+                    cx={0}
+                    cy={0}
+                    r={10.5}
+                    fill="none"
+                    stroke="#FF6A00"
+                    strokeWidth={2}
+                    initial={{ scale: 0.9, opacity: 0.72 }}
+                    animate={{ scale: 2.1, opacity: 0 }}
+                    transition={{ duration: 0.65, ease: [0.22, 1, 0.36, 1] }}
+                  />
                   <circle
-                    cx={activePoint.x}
-                    cy={activePoint.y}
+                    cx={0}
+                    cy={0}
                     r={10.5}
                     fill="url(#amberYolk)"
                     stroke="#FFFFFF"
                     strokeWidth="2"
                   />
-                </g>
+                </motion.g>
               )}
 
               <text x={center} y={center - 6} textAnchor="middle" fontSize="11" fill="#8F7B5C">

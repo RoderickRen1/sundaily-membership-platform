@@ -1,5 +1,7 @@
-import React from 'react';
+import React, { useState } from 'react';
+import { motion } from 'framer-motion';
 import { ChevronRight } from 'lucide-react';
+import { SPRING_TACTILE } from '../styles/motion';
 
 interface ConnectedPillButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
   label: string;
@@ -12,13 +14,21 @@ export function ConnectedPillButton({
   size = 'md',
   icon,
   className = '',
+  disabled,
   ...rest
 }: ConnectedPillButtonProps) {
+  const [hovered, setHovered] = useState(false);
+
   return (
-    <button
+    <motion.button
       type="button"
+      disabled={disabled}
+      whileTap={disabled ? undefined : { scale: 0.965 }}
+      transition={SPRING_TACTILE}
+      onHoverStart={() => !disabled && setHovered(true)}
+      onHoverEnd={() => setHovered(false)}
       className={`connected-pill-btn ${size === 'sm' ? 'size-sm' : ''} ${className}`}
-      {...rest}
+      {...(rest as React.ComponentPropsWithoutRef<typeof motion.button>)}
     >
       <span className="connected-pill-body">{label}</span>
       <svg
@@ -29,12 +39,20 @@ export function ConnectedPillButton({
       >
         <path
           d="M0 0C3 4 9 4 12 0V20C9 16 3 16 0 20V0Z"
-          fill="#18181A"
+          fill={hovered && !disabled ? '#2C2A28' : '#18181A'}
         />
       </svg>
-      <span className="connected-pill-circle" aria-hidden="true">
+      <motion.span
+        className="connected-pill-circle"
+        aria-hidden="true"
+        animate={hovered && !disabled ? { x: 3, scale: 1.05 } : { x: 0, scale: 1 }}
+        transition={SPRING_TACTILE}
+        style={{
+          background: hovered && !disabled ? 'var(--brand-orange)' : 'var(--obsidian-pill-bg)',
+        }}
+      >
         {icon ?? <ChevronRight size={size === 'sm' ? 16 : 18} strokeWidth={2.2} />}
-      </span>
-    </button>
+      </motion.span>
+    </motion.button>
   );
 }

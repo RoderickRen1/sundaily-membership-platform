@@ -1,5 +1,6 @@
 import type {
-  Benefit, DomainState, EggCard, EggCardProduct, Household, Member, Order, ProductSku, RhythmPlan, TraceBatch,
+  Benefit, BundleAudienceId, DomainState, EggCard, EggCardProduct, Household, Member, NutritionBundle, Order,
+  ProductSku, RhythmPlan, TraceBatch,
 } from './types';
 
 export const DEMO_START_DATE = '2026-12-11';
@@ -10,6 +11,7 @@ export const DEFAULT_HOUSEHOLD_ID = 'HH-MINE';
 export const PARENTS_HOUSEHOLD_ID = 'HH-PARENTS';
 export const ACTIVATION_CARD_NUMBER = '8809 3210';
 export const ACTIVATION_CARD_PIN = '2026';
+export const TOUR_STORAGE_KEY = 'sundaily-membership-platform:tour:v2';
 
 const dayMs = 86_400_000;
 export function dateForDay(day: number): string {
@@ -60,6 +62,61 @@ export const PRODUCT_SKUS: [ProductSku, ProductSku, ProductSku] = [
       '蛋白质 12.8g/100g，含硒与维生素 E。',
     ],
     certifications: [...certifications],
+  },
+];
+
+export const BUNDLE_LABELS: Record<BundleAudienceId, string> = {
+  family_all: '营养蛋全家福',
+  kids_growth: '营养蛋儿童版',
+  adult_light: '营养蛋成人版',
+  senior_care: '营养蛋青老年版',
+};
+
+const omegaFacts = 'OMEGA-3 营养蛋每 100g 含 326mg Omega-3（226mg α-亚麻酸、100mg DHA），相当于普通鸡蛋的 2 倍，含维生素 A、E。';
+const cholesterolFact = '减胆固醇营养蛋胆固醇含量为 339mg/100g。';
+
+export const NUTRITION_BUNDLES: [NutritionBundle, NutritionBundle, NutritionBundle, NutritionBundle] = [
+  {
+    id: 'family_all', name: BUNDLE_LABELS.family_all, shortLabel: '全家福', audienceTag: '多代 / 三口及以上家庭',
+    tagline: '一家人的早餐，两盒配齐。',
+    officialFacts: [omegaFacts, cholesterolFact, ...certifications],
+    scenarioCopy: '一家人口味与需求各不相同，把日常吃的 OMEGA-3 营养蛋和长辈早餐用的减胆固醇营养蛋一次配齐。',
+    items: [
+      { skuId: OMEGA_SKU_ID, quantityEggs: 20, roleLabel: '全家日常主力' },
+      { skuId: LOWER_CHOLESTEROL_SKU_ID, quantityEggs: 20, roleLabel: '长辈早餐搭配' },
+    ],
+    totalEggs: 40, referencePrice: 135, primarySkuId: OMEGA_SKU_ID, primaryQuantityEggs: 30,
+    recommendedCadenceDays: 14, recommendedTier: 'flex_plan',
+  },
+  {
+    id: 'kids_growth', name: BUNDLE_LABELS.kids_growth, shortLabel: '儿童版', audienceTag: '有学龄前或学龄儿童的家庭',
+    tagline: '提前备好孩子的工作日早餐。',
+    officialFacts: ['2 倍 Omega-3，含 DHA、维生素 A、E。', '谷物喂养，口感细腻香滑，专利配方 CN201310620108.6。',
+      ...certifications],
+    scenarioCopy: '给忙碌工作日备一盒儿童营养蛋，早晨可搭配晨光厨房的 6–8 分钟快手蛋卷。',
+    items: [{ skuId: CHILDREN_SKU_ID, quantityEggs: 30, roleLabel: '孩子日常早餐' }],
+    totalEggs: 30, referencePrice: 118, primarySkuId: CHILDREN_SKU_ID, primaryQuantityEggs: 30,
+    recommendedCadenceDays: 14, recommendedTier: 'flex_plan',
+  },
+  {
+    id: 'adult_light', name: BUNDLE_LABELS.adult_light, shortLabel: '成人版', audienceTag: '职场 / 健身 / 1–2 人轻养家庭',
+    tagline: '小家庭按需补给，忙早晨也方便。',
+    officialFacts: [omegaFacts, '甄选德国罗曼粉种鸡，蛋壳硬度 >40N。', ...certifications, '生食尝味期 15 天。',
+      '蛋黄 Omega-3 损失率从低到高依次为水煮蛋、煎鸡蛋、荷包蛋。'],
+    scenarioCopy: '1–2 人可先备 20 枚，按自家吃蛋速度决定何时补给。早起可以试试 6 分钟水煮琥珀溏心蛋。',
+    items: [{ skuId: OMEGA_SKU_ID, quantityEggs: 20, roleLabel: '一两人的日常早餐' }],
+    totalEggs: 20, referencePrice: 69, primarySkuId: OMEGA_SKU_ID, primaryQuantityEggs: 20,
+    recommendedCadenceDays: 14, recommendedTier: 'reorder',
+  },
+  {
+    id: 'senior_care', name: BUNDLE_LABELS.senior_care, shortLabel: '青老年版', audienceTag: '中老年长辈 / 爸妈的家',
+    tagline: '给爸妈的日常早餐备一盒。',
+    officialFacts: ['玉米、大豆、杂粮按 6:2:2 搭配喂养。', cholesterolFact, '蛋白质 12.8g/100g，含硒与维生素 E。',
+      ...certifications],
+    scenarioCopy: '长辈的清淡早餐可以搭配蒸蛋羹，或把全熟蛋配粥。可为爸妈的家单独安排补给，查看发货与签收进度。',
+    items: [{ skuId: LOWER_CHOLESTEROL_SKU_ID, quantityEggs: 20, roleLabel: '长辈日常早餐' }],
+    totalEggs: 20, referencePrice: 66, primarySkuId: LOWER_CHOLESTEROL_SKU_ID, primaryQuantityEggs: 20,
+    recommendedCadenceDays: 14, recommendedTier: 'family_care', supportsParentsQuickSetup: true,
   },
 ];
 
@@ -178,19 +235,23 @@ export function createSeedState(): DomainState {
   const households: [Household, Household, Household, Household, Household] = [
     { ...householdDefaults, id: DEFAULT_HOUSEHOLD_ID, memberId: DEFAULT_MEMBER_ID, label: '我的家', roleTag: 'self',
       recipientName: '林婉清', address: '成都市高新区天府二街 · 麓湖生态城', peopleCount: 3, dailyConsumption: 2,
-      estimatedStock: 6, stockSource: 'user_reported', preferredSkuId: OMEGA_SKU_ID, deliveryPreference: 'weekday_evening', replenishmentAuth: true },
+      estimatedStock: 6, stockSource: 'user_reported', preferredSkuId: OMEGA_SKU_ID, deliveryPreference: 'weekday_evening', replenishmentAuth: true,
+      selectedBundleId: 'family_all', bundleAppliedDay: -14 },
     { ...householdDefaults, id: PARENTS_HOUSEHOLD_ID, memberId: DEFAULT_MEMBER_ID, label: '爸妈的家', roleTag: 'parents',
       recipientName: '林建国', address: '绵阳市涪城区 · 临园路', peopleCount: 2, dailyConsumption: 1.5,
-      estimatedStock: 10, stockSource: 'delivery_verified', preferredSkuId: LOWER_CHOLESTEROL_SKU_ID, deliveryPreference: 'weekend_morning', replenishmentAuth: true },
+      estimatedStock: 10, stockSource: 'delivery_verified', preferredSkuId: LOWER_CHOLESTEROL_SKU_ID, deliveryPreference: 'weekend_morning', replenishmentAuth: true,
+      selectedBundleId: 'senior_care', bundleAppliedDay: -10 },
     { ...householdDefaults, id: NEW_HOUSEHOLD_ID, memberId: NEW_MEMBER_ID, label: '我的家', roleTag: 'self',
       recipientName: '陈明远', address: '成都市武侯区 · 桐梓林', peopleCount: 2, dailyConsumption: 1,
       estimatedStock: null, stockSource: 'estimated', preferredSkuId: OMEGA_SKU_ID, deliveryPreference: 'confirm_each_time', replenishmentAuth: false },
     { ...householdDefaults, id: GIFT_HOUSEHOLD_ID, memberId: GIFT_MEMBER_ID, label: '周阿姨的家', roleTag: 'self',
       recipientName: '周玉兰', address: '合肥市包河区 · 滨湖新区', peopleCount: 2, dailyConsumption: 2,
-      estimatedStock: 4, stockSource: 'user_reported', preferredSkuId: OMEGA_SKU_ID, deliveryPreference: 'weekend_morning', replenishmentAuth: true },
+      estimatedStock: 4, stockSource: 'user_reported', preferredSkuId: OMEGA_SKU_ID, deliveryPreference: 'weekend_morning', replenishmentAuth: true,
+      selectedBundleId: 'senior_care', bundleAppliedDay: -20 },
     { ...householdDefaults, id: 'HH-ZHOU-RELATIVE', memberId: GIFT_MEMBER_ID, label: '女儿的家', roleTag: 'relative',
       recipientName: '周岚', address: '合肥市蜀山区 · 政务区', peopleCount: 3, dailyConsumption: 3,
-      estimatedStock: 14, stockSource: 'delivery_verified', preferredSkuId: CHILDREN_SKU_ID, deliveryPreference: 'weekday_evening', replenishmentAuth: true },
+      estimatedStock: 14, stockSource: 'delivery_verified', preferredSkuId: CHILDREN_SKU_ID, deliveryPreference: 'weekday_evening', replenishmentAuth: true,
+      selectedBundleId: 'kids_growth', bundleAppliedDay: -12 },
   ];
   const tiers: RhythmPlan['tier'][] = ['reorder', 'family_care', 'none', 'reminder', 'family_care'];
   const plans: RhythmPlan[] = households.map((household, index) => ({

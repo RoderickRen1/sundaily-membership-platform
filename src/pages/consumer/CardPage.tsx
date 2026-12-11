@@ -7,6 +7,7 @@ import { SundialCard } from '../../components/SundialCard';
 import { PeelStickerCard } from '../../components/PeelStickerCard';
 import { SunriseGiftBox } from '../../components/SunriseGiftBox';
 import { ConnectedPillButton } from '../../components/ConnectedPillButton';
+import { SegmentedGlass } from '../../components/SegmentedGlass';
 
 type CardTab = 'mine' | 'activate' | 'gift';
 
@@ -58,42 +59,24 @@ export function CardPage() {
   };
 
   return (
-    <div className="page-enter">
+    <div>
       <div className="page-header">
         <div>
           <h1 className="page-title">日晷蛋卡 · 礼遇与转赠</h1>
           <p className="page-subtitle">365 天冰箱磁吸陪伴，按期轻松约蛋；轻揭易撕贴绑新卡，也能把晨光心意转赠亲友。</p>
         </div>
 
-        <div className="segmented-glass" role="tablist" aria-label="蛋卡功能切换">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === 'mine'}
-            className={`segmented-btn ${tab === 'mine' ? 'active' : ''}`}
-            onClick={() => setTab('mine')}
-          >
-            <Calendar size={14} /> 我的蛋卡（{cards.length}）
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === 'activate'}
-            className={`segmented-btn ${tab === 'activate' ? 'active' : ''}`}
-            onClick={() => setTab('activate')}
-          >
-            <Sparkles size={14} /> 轻揭激活新卡
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === 'gift'}
-            className={`segmented-btn ${tab === 'gift' ? 'active' : ''}`}
-            onClick={() => setTab('gift')}
-          >
-            <Gift size={14} /> 心意转赠亲友
-          </button>
-        </div>
+        <SegmentedGlass
+          layoutId="card-page-tabs"
+          ariaLabel="蛋卡功能切换"
+          value={tab}
+          onChange={setTab}
+          options={[
+            { value: 'mine', label: `我的蛋卡（${cards.length}）`, icon: <Calendar size={14} /> },
+            { value: 'activate', label: '轻揭激活新卡', icon: <Sparkles size={14} /> },
+            { value: 'gift', label: '心意转赠亲友', icon: <Gift size={14} /> },
+          ]}
+        />
       </div>
 
       {renewalBenefit && (
@@ -135,7 +118,7 @@ export function CardPage() {
       {tab === 'mine' && (
         <>
           {cards.length === 0 ? (
-            <div className="glass-card" style={{ textAlign: 'center', padding: 40 }}>
+            <div className="glass-card" data-tour="c-card-sundial" style={{ textAlign: 'center', padding: 40 }}>
               <h3 className="card-title">您名下尚未绑定日晷蛋卡</h3>
               <p className="muted" style={{ fontSize: 14, margin: '8px 0 18px' }}>
                 点击「轻揭激活新卡」，揭开卡背哑光易撕遮蔽贴即可绑定 6 期或 12 期鲜蛋礼遇。
@@ -163,7 +146,7 @@ export function CardPage() {
               )}
 
               {currentCard && (
-                <div className="grid-split-60-40" style={{ alignItems: 'start' }}>
+                <div className="grid-split-60-40" data-tour="c-card-sundial" style={{ alignItems: 'start' }}>
                   <div className="glass-card">
                     <SundialCard card={currentCard} />
                   </div>

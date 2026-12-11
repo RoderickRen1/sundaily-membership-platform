@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { ArrowRight, Bell, CheckCircle2, Clock, Sparkles, X } from 'lucide-react';
 import {
   dateForDay,
@@ -6,6 +7,7 @@ import {
   PERSONAS,
   PRODUCT_SKUS,
   TIER_LABELS,
+  type BundleAudienceId,
   type FeedbackType,
 } from '../../domain';
 import { useDomainState } from '../../hooks/useDomain';
@@ -13,10 +15,13 @@ import { useToast } from '../../components/ToastProvider';
 import { ConnectedPillButton } from '../../components/ConnectedPillButton';
 import { ConsumptionRing } from '../../components/ConsumptionRing';
 import { SundialCard } from '../../components/SundialCard';
+import { BundleRecommendations } from '../../components/BundleRecommendations';
+import { BENTO_CONTAINER, BENTO_ITEM, SPRING_SHEET } from '../../styles/motion';
 import type { AppRoute } from '../../components/Topbar';
 
 interface HomePageProps {
   onNavigate: (route: AppRoute) => void;
+  onStartParentsSetup?: (bundleId: BundleAudienceId) => void;
 }
 
 const MONTHS_EN = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -30,9 +35,10 @@ function formatOrdinal(dayNum: number) {
   return `${dayNum}th`;
 }
 
-export function HomePage({ onNavigate }: HomePageProps) {
+export function HomePage({ onNavigate, onStartParentsSetup }: HomePageProps) {
   const state = useDomainState();
   const { pushToast } = useToast();
+  const prefersReduced = useReducedMotion();
   const [quickModalOpen, setQuickModalOpen] = useState(false);
 
   const member = domainStore.getCurrentMember();
@@ -84,19 +90,39 @@ export function HomePage({ onNavigate }: HomePageProps) {
     if (res.ok) setQuickModalOpen(false);
   };
 
-  const orbOffset = forecast.estimatedRemaining !== null ? Math.min(18, Math.max(-12, (12 - forecast.estimatedRemaining) * 0.8)) : 0;
+  const orbOffset =
+    forecast.estimatedRemaining !== null
+      ? Math.min(18, Math.max(-12, (12 - forecast.estimatedRemaining) * 0.8))
+      : 0;
 
   return (
-    <div className="page-enter">
+    <motion.div variants={BENTO_CONTAINER} initial="hidden" animate="show">
       {/* Row 1: Split Sunrise Hero + Consumption Ring */}
       <div className="grid-bento-home">
         {/* Signature Split Frosted Sunrise Card */}
-        <section className="sunrise-hero" aria-label="家庭晨光概览">
-          <div
+        <motion.section variants={BENTO_ITEM} className="sunrise-hero" aria-label="家庭晨光概览">
+          <motion.div
             className="sunrise-orb"
-            style={{ transform: `translate(calc(-50% + ${orbOffset}px), -50%)` }}
+            animate={{ x: `calc(-50% + ${orbOffset}px)`, y: '-50%' }}
+            transition={SPRING_SHEET}
+            style={{ transform: undefined }}
             aria-hidden="true"
-          />
+          >
+            <motion.div
+              style={{
+                width: '100%',
+                height: '100%',
+                borderRadius: '50%',
+                background: 'var(--brand-yolk-gradient)',
+              }}
+              animate={
+                prefersReduced
+                  ? undefined
+                  : { scale: [1, 1.045, 1], y: [0, -5, 0] }
+              }
+              transition={{ duration: 8, repeat: Infinity, ease: 'easeInOut' }}
+            />
+          </motion.div>
 
           <div className="sunrise-left-frost">
             <div>
@@ -117,7 +143,6 @@ export function HomePage({ onNavigate }: HomePageProps) {
                     : '记录一次余量，开启贴心家庭节奏'}
               </div>
 
-              {/* Multi-Home Quick Switcher */}
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 4 }}>
                 {households.map((hh) => {
                   const hhForecast = domainStore.getInventoryForecast(hh.id);
@@ -132,7 +157,10 @@ export function HomePage({ onNavigate }: HomePageProps) {
                     >
                       <span>{hh.label}</span>
                       <span className="tabular" style={{ opacity: active ? 0.9 : 0.72 }}>
-                        · {hhForecast?.estimatedRemaining === null || hhForecast?.estimatedRemaining === undefined ? '待校准' : `剩 ${Math.ceil(hhForecast.estimatedRemaining)} 枚`}
+                        ·{' '}
+                        {hhForecast?.estimatedRemaining === null || hhForecast?.estimatedRemaining === undefined
+                          ? '待校准'
+                          : `剩 ${Math.ceil(hhForecast.estimatedRemaining)} 枚`}
                       </span>
                     </button>
                   );
@@ -181,10 +209,15 @@ export function HomePage({ onNavigate }: HomePageProps) {
               />
             </div>
           </div>
-        </section>
+        </motion.section>
 
         {/* Household Consumption Ring + 4-Option Gentle Feedback */}
-        <section className="glass-card" style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: 16 }}>
+        <motion.section
+          variants={BENTO_ITEM}
+          className="glass-card"
+          data-tour="c-home-predict"
+          style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: 16 }}
+        >
           {activePrompt && (
             <div
               style={{
@@ -268,12 +301,11 @@ export function HomePage({ onNavigate }: HomePageProps) {
               </button>
             </div>
           </div>
-        </section>
+        </motion.section>
       </div>
 
       {/* Row 2: Obsidian Member Card + Dual Quick Cards */}
-      <div className="grid-bento-home-bottom">
-        {/* Signature Obsidian Accent Card */}
+      <motion.div variants={BENTO_ITEM} className="grid-bento-home-bottom">
         <section className="obsidian-card" style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: 18 }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12 }}>
             <div>
@@ -302,7 +334,6 @@ export function HomePage({ onNavigate }: HomePageProps) {
           </div>
         </section>
 
-        {/* Dual Quick Access Cards */}
         <div className="grid-2" style={{ gap: 16 }}>
           <div
             className="glass-card"
@@ -355,58 +386,90 @@ export function HomePage({ onNavigate }: HomePageProps) {
             </div>
           </div>
         </div>
-      </div>
+      </motion.div>
+
+      {/* Row 3: Compact Audience Nutrition Bundle Strip */}
+      <motion.div variants={BENTO_ITEM} style={{ marginTop: 20 }}>
+        <BundleRecommendations
+          variant="strip"
+          household={household}
+          onGoToRhythm={() => onNavigate('/c/rhythm')}
+          onOpenParentsSetup={
+            onStartParentsSetup ? (bundle) => onStartParentsSetup(bundle.id) : undefined
+          }
+        />
+      </motion.div>
 
       {/* Quick Reorder Modal */}
-      {quickModalOpen && (
-        <div className="modal-backdrop" onClick={() => setQuickModalOpen(false)}>
-          <div className="modal-panel" onClick={(e) => e.stopPropagation()} role="dialog" aria-label="快捷预约鲜蛋">
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
-              <div>
-                <div className="card-kicker">顺丰冷链直发 · 送往 {household.label}</div>
-                <h3 className="card-title" style={{ marginTop: 2 }}>{sku.name}</h3>
+      <AnimatePresence>
+        {quickModalOpen && (
+          <motion.div
+            key="quick-backdrop"
+            className="modal-backdrop"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.18 }}
+            onClick={() => setQuickModalOpen(false)}
+          >
+            <motion.div
+              key="quick-panel"
+              className="modal-panel"
+              initial={{ opacity: 0, scale: 0.95, y: 12 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.95, y: 10 }}
+              transition={SPRING_SHEET}
+              onClick={(e) => e.stopPropagation()}
+              role="dialog"
+              aria-label="快捷预约鲜蛋"
+            >
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
+                <div>
+                  <div className="card-kicker">顺丰冷链直发 · 送往 {household.label}</div>
+                  <h3 className="card-title" style={{ marginTop: 2 }}>{sku.name}</h3>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setQuickModalOpen(false)}
+                  aria-label="关闭弹窗"
+                  style={{ border: 'none', background: 'rgba(28,25,23,0.06)', width: 32, height: 32, borderRadius: '50%', display: 'grid', placeItems: 'center' }}
+                >
+                  <X size={16} />
+                </button>
               </div>
-              <button
-                type="button"
-                onClick={() => setQuickModalOpen(false)}
-                aria-label="关闭弹窗"
-                style={{ border: 'none', background: 'rgba(28,25,23,0.06)', width: 32, height: 32, borderRadius: '50%', display: 'grid', placeItems: 'center' }}
-              >
-                <X size={16} />
-              </button>
-            </div>
 
-            <div className="glass-subcard" style={{ marginBottom: 14, fontSize: 13, color: 'var(--ink-secondary)' }}>
-              收货人：{household.recipientName} · {household.address}
-            </div>
-
-            <div style={{ marginBottom: 18 }}>
-              <div style={{ fontSize: 13, color: 'var(--ink-secondary)', marginBottom: 8 }}>选择鲜蛋规格</div>
-              <div style={{ display: 'grid', gridTemplateColumns: `repeat(${sku.specs.length}, minmax(0, 1fr))`, gap: 8 }}>
-                {sku.specs.map((sp) => (
-                  <button
-                    key={sp.quantityEggs}
-                    type="button"
-                    className={`btn-glass ${orderQty === sp.quantityEggs ? 'active' : ''}`}
-                    style={{ flexDirection: 'column', padding: '12px 10px', borderRadius: 16 }}
-                    onClick={() => setOrderQty(sp.quantityEggs)}
-                  >
-                    <span style={{ fontWeight: 600 }}>{sp.label}</span>
-                    <span className="tabular" style={{ fontSize: 12.5, opacity: 0.85 }}>¥{sp.price}</span>
-                  </button>
-                ))}
+              <div className="glass-subcard" style={{ marginBottom: 14, fontSize: 13, color: 'var(--ink-secondary)' }}>
+                收货人：{household.recipientName} · {household.address}
               </div>
-            </div>
 
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
-              <button type="button" className="btn-glass" onClick={() => { setQuickModalOpen(false); onNavigate('/c/rhythm'); }}>
-                去选其他家庭或周期计划
-              </button>
-              <ConnectedPillButton label="确认本次补给" size="sm" onClick={handleQuickOrder} />
-            </div>
-          </div>
-        </div>
-      )}
-    </div>
+              <div style={{ marginBottom: 18 }}>
+                <div style={{ fontSize: 13, color: 'var(--ink-secondary)', marginBottom: 8 }}>选择鲜蛋规格</div>
+                <div style={{ display: 'grid', gridTemplateColumns: `repeat(${sku.specs.length}, minmax(0, 1fr))`, gap: 8 }}>
+                  {sku.specs.map((sp) => (
+                    <button
+                      key={sp.quantityEggs}
+                      type="button"
+                      className={`btn-glass ${orderQty === sp.quantityEggs ? 'active' : ''}`}
+                      style={{ flexDirection: 'column', padding: '12px 10px', borderRadius: 16 }}
+                      onClick={() => setOrderQty(sp.quantityEggs)}
+                    >
+                      <span style={{ fontWeight: 600 }}>{sp.label}</span>
+                      <span className="tabular" style={{ fontSize: 12.5, opacity: 0.85 }}>¥{sp.price}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
+                <button type="button" className="btn-glass" onClick={() => { setQuickModalOpen(false); onNavigate('/c/rhythm'); }}>
+                  去选其他家庭或周期计划
+                </button>
+                <ConnectedPillButton label="确认本次补给" size="sm" onClick={handleQuickOrder} />
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </motion.div>
   );
 }

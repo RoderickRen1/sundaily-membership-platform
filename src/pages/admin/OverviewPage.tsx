@@ -1,4 +1,5 @@
 import React from 'react';
+import { motion } from 'framer-motion';
 import {
   AlertTriangle,
   ArrowRight,
@@ -10,19 +11,25 @@ import {
   Users,
 } from 'lucide-react';
 import {
+  BUNDLE_LABELS,
   CHANNEL_LABELS,
   domainStore,
   formatDay,
   ORDER_SOURCE_LABELS,
+  type BundleAudienceId,
 } from '../../domain';
 import { useDomainState } from '../../hooks/useDomain';
 import { useToast } from '../../components/ToastProvider';
+import { AnimatedNumber } from '../../components/AnimatedNumber';
+import { BENTO_CONTAINER, BENTO_ITEM } from '../../styles/motion';
 import type { AppRoute } from '../../components/Topbar';
 
 interface OverviewPageProps {
   onNavigate: (route: AppRoute) => void;
   onFocusHousehold: (householdId: string, target: AppRoute) => void;
 }
+
+const BUNDLE_ORDER: BundleAudienceId[] = ['family_all', 'kids_growth', 'adult_light', 'senior_care'];
 
 export function OverviewPage({ onNavigate, onFocusHousehold }: OverviewPageProps) {
   const state = useDomainState();
@@ -36,7 +43,7 @@ export function OverviewPage({ onNavigate, onFocusHousehold }: OverviewPageProps
     : '—';
 
   return (
-    <div className="page-enter">
+    <motion.div variants={BENTO_CONTAINER} initial="hidden" animate="show">
       <div className="page-header">
         <div>
           <h1 className="page-title">经营概览与今日待办</h1>
@@ -49,19 +56,19 @@ export function OverviewPage({ onNavigate, onFocusHousehold }: OverviewPageProps
         </span>
       </div>
 
-      {/* Top 4 Dynamic KPI Cards */}
-      <div className="grid-4" style={{ marginBottom: 20 }}>
+      {/* Top 4 Dynamic KPI Cards with AnimatedNumber */}
+      <motion.div variants={BENTO_ITEM} className="grid-4" style={{ marginBottom: 16 }}>
         <div className="glass-card" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
             <span className="card-kicker">活跃服务家庭</span>
             <Users size={16} color="var(--brand-orange-deep)" />
           </div>
           <div className="tabular" style={{ fontSize: 32, fontWeight: 600, letterSpacing: '-0.03em' }}>
-            {metrics.activeHouseholds}
+            <AnimatedNumber value={metrics.activeHouseholds} />
             <span style={{ fontSize: 13.5, fontWeight: 500, color: 'var(--ink-secondary)', marginLeft: 4 }}>户</span>
           </div>
           <div style={{ fontSize: 12, color: 'var(--ink-secondary)' }} className="tabular">
-            含多家庭关爱 {metrics.multiHomeHouseholds} 户（爸妈/亲友家）
+            含多家庭关爱 {metrics.multiHomeHouseholds} 户 · 已选套餐 {metrics.bundleAdoptedHouseholds} 户
           </div>
         </div>
 
@@ -71,7 +78,7 @@ export function OverviewPage({ onNavigate, onFocusHousehold }: OverviewPageProps
             <Bell size={16} color="var(--status-warning)" />
           </div>
           <div className="tabular" style={{ fontSize: 32, fontWeight: 600, letterSpacing: '-0.03em' }}>
-            {metrics.upcomingReplenishments}
+            <AnimatedNumber value={metrics.upcomingReplenishments} />
             <span style={{ fontSize: 13.5, fontWeight: 500, color: 'var(--ink-secondary)', marginLeft: 4 }}>户</span>
           </div>
           <div style={{ fontSize: 12, color: 'var(--status-warning)' }} className="tabular">
@@ -85,7 +92,7 @@ export function OverviewPage({ onNavigate, onFocusHousehold }: OverviewPageProps
             <CreditCard size={16} color="#9D7B46" />
           </div>
           <div className="tabular" style={{ fontSize: 32, fontWeight: 600, letterSpacing: '-0.03em' }}>
-            {metrics.activeCards}
+            <AnimatedNumber value={metrics.activeCards} />
             <span style={{ fontSize: 13.5, fontWeight: 500, color: 'var(--ink-secondary)', marginLeft: 4 }}>张</span>
           </div>
           <div style={{ fontSize: 12, color: 'var(--ink-secondary)' }} className="tabular">
@@ -116,18 +123,48 @@ export function OverviewPage({ onNavigate, onFocusHousehold }: OverviewPageProps
               color: metrics.openTickets > 0 ? 'var(--status-danger)' : 'var(--status-success)',
             }}
           >
-            {metrics.openTickets}
+            <AnimatedNumber value={metrics.openTickets} />
             <span style={{ fontSize: 13.5, fontWeight: 500, color: 'var(--ink-secondary)', marginLeft: 4 }}>单</span>
           </div>
           <div style={{ fontSize: 12, color: metrics.openTickets > 0 ? 'var(--status-danger)' : 'var(--status-success)' }}>
             {metrics.openTickets > 0 ? 'P0 置顶 · 已自动静默相关触达' : '全部已结案 · 家庭体验健康'}
           </div>
         </div>
-      </div>
+      </motion.div>
+
+      {/* Compact Bundle Adoption Distribution Bar (Loop 08 Live Sync) */}
+      <motion.section
+        variants={BENTO_ITEM}
+        className="glass-card"
+        style={{
+          marginBottom: 20,
+          padding: '14px 20px',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: 14,
+          flexWrap: 'wrap',
+        }}
+      >
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <Sparkles size={15} color="var(--brand-orange-deep)" />
+          <span style={{ fontSize: 13.5, fontWeight: 600 }}>人群营养蛋套餐采纳分布</span>
+          <span className="chip chip-orange tabular" style={{ fontSize: 11.5 }}>
+            已采纳 {metrics.bundleAdoptedHouseholds} / {metrics.activeHouseholds} 户
+          </span>
+        </div>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          {BUNDLE_ORDER.map((bid) => (
+            <span key={bid} className="chip chip-silent tabular" style={{ fontSize: 12 }}>
+              {BUNDLE_LABELS[bid]}：<strong style={{ color: 'var(--ink-primary)' }}>{metrics.bundleDistribution[bid] ?? 0} 户</strong>
+            </span>
+          ))}
+        </div>
+      </motion.section>
 
       {/* Main Split: Action Queue (60%) + 90-Day LTV & Live Events (40%) */}
-      <div className="grid-split-60-40" style={{ alignItems: 'start' }}>
-        <section className="glass-card" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+      <motion.div variants={BENTO_ITEM} className="grid-split-60-40" style={{ alignItems: 'start' }}>
+        <section className="glass-card" data-tour="b-overview-queue" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
             <div>
               <div className="card-kicker">按优先级自动排序 · P0 售后永远置顶</div>
@@ -247,7 +284,6 @@ export function OverviewPage({ onNavigate, onFocusHousehold }: OverviewPageProps
           )}
         </section>
 
-        {/* Right Column: 90-Day Family Value Card + Real-time Event Stream */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
           <section className="glass-card" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -329,7 +365,7 @@ export function OverviewPage({ onNavigate, onFocusHousehold }: OverviewPageProps
             </div>
           </section>
         </div>
-      </div>
-    </div>
+      </motion.div>
+    </motion.div>
   );
 }

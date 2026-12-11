@@ -1,6 +1,9 @@
 import { deepStrictEqual, equal, match, ok, strictEqual } from 'node:assert/strict';
 import { test } from 'node:test';
 import {
+  BUNDLE_LABELS, NUTRITION_BUNDLES, recommendBundlesForHousehold, TOUR_STORAGE_KEY, type BundleAudienceId,
+} from '../src/domain/index';
+import {
   ACTIVATION_CARD_NUMBER, ACTIVATION_CARD_PIN, CHILDREN_SKU_ID, createDomainStore, createSeedState,
   DEFAULT_HOUSEHOLD_ID, DEFAULT_MEMBER_ID, EGG_CARD_PRODUCT, formatDay, GIFT_HOUSEHOLD_ID, GIFT_MEMBER_ID,
   HOME_ORDER_ID, LOWER_CHOLESTEROL_SKU_ID, MAIN_CARD_ID, NEW_HOUSEHOLD_ID, NEW_MEMBER_ID, OMEGA_SKU_ID,
@@ -390,4 +393,290 @@ test('invalid JSON, obsolete versions, malformed state and blocked storage fall 
   equal(blocked.advanceDays(-1).ok, false);
   applied(blocked.resetDemoState());
   equal(blocked.getState().currentDay, 0);
+});
+
+test('16 all nutrition bundles match official SKU packs, prices, facts, and seed preferences', () => {
+  const store = service();
+  equal(TOUR_STORAGE_KEY, 'sundaily-membership-platform:tour:v2');
+  deepStrictEqual(store.getNutritionBundles(), NUTRITION_BUNDLES);
+  const catalog = store.getBundleCatalog();
+  deepStrictEqual(catalog, NUTRITION_BUNDLES);
+  catalog[0].items[0].quantityEggs = 10;
+  equal(store.getBundleCatalog()[0].items[0].quantityEggs, 20);
+  deepStrictEqual(NUTRITION_BUNDLES.map((bundle) => [
+    bundle.id, bundle.totalEggs, bundle.referencePrice, bundle.primarySkuId, bundle.primaryQuantityEggs,
+    bundle.recommendedCadenceDays, bundle.recommendedTier, bundle.supportsParentsQuickSetup === true,
+  ]), [
+    ['family_all', 40, 135, OMEGA_SKU_ID, 30, 14, 'flex_plan', false],
+    ['kids_growth', 30, 118, CHILDREN_SKU_ID, 30, 14, 'flex_plan', false],
+    ['adult_light', 20, 69, OMEGA_SKU_ID, 20, 14, 'reorder', false],
+    ['senior_care', 20, 66, LOWER_CHOLESTEROL_SKU_ID, 20, 14, 'family_care', true],
+  ]);
+  for (const bundle of NUTRITION_BUNDLES) {
+    equal(bundle.name, BUNDLE_LABELS[bundle.id]);
+    let sum = 0;
+    for (const item of bundle.items) {
+      const spec = PRODUCT_SKUS.find((sku) => sku.id === item.skuId)?.specs.find((pack) => pack.quantityEggs === item.quantityEggs);
+      ok(spec);
+      ok(item.roleLabel);
+      sum += spec.price;
+    }
+    equal(bundle.referencePrice, sum);
+    equal(bundle.totalEggs, bundle.items.reduce((eggs, item) => eggs + item.quantityEggs, 0));
+    const facts = bundle.officialFacts.join(' ');
+    match(facts, /NSF 可生食认证.*NSF 无抗生素认证/);
+    equal(/降血脂|预防心血管|提升智商|免疫力|治疗三高|降低 60%/.test(facts + bundle.scenarioCopy), false);
+  }
+  const [family, kids, adult, senior] = NUTRITION_BUNDLES.map((bundle) => bundle.officialFacts.join(' '));
+  match(family, /326mg Omega-3.*226mg α-亚麻酸.*100mg DHA.*339mg\/100g/);
+  match(kids, /2 倍 Omega-3.*DHA.*谷物喂养.*CN201310620108\.6/);
+  match(adult, /326mg Omega-3.*>40N.*15 天.*水煮蛋、煎鸡蛋、荷包蛋/);
+  match(senior, /6:2:2.*339mg\/100g.*12\.8g\/100g.*硒与维生素 E/);
+  deepStrictEqual(store.listHouseholds().map(({ selectedBundleId, bundleAppliedDay }) => [selectedBundleId, bundleAppliedDay]),
+    [['family_all', -14], ['senior_care', -10], [undefined, undefined], ['senior_care', -20], ['kids_growth', -12]]);
+  equal(store.getOverviewMetrics().bundleAdoptedHouseholds, 4);
+  deepStrictEqual(store.getOverviewMetrics().bundleDistribution, { family_all: 1, kids_growth: 1, adult_light: 0, senior_care: 2 });
+});
+
+test('17 recommendations are bounded and deterministic, with explicit filters overriding natural rank', () => {
+  const store = service();
+  const expected = [
+    [DEFAULT_HOUSEHOLD_ID, 'family_all', 88], [PARENTS_HOUSEHOLD_ID, 'senior_care', 100],
+    [NEW_HOUSEHOLD_ID, 'adult_light', 84], ['HH-ZHOU-RELATIVE', 'kids_growth', 100],
+  ] as const;
+  for (const [householdId, first, score] of expected) {
+    const profile = store.getHouseholdProfile(householdId);
+    ok(profile);
+    const recommendations = store.getBundleRecommendations(householdId);
+    deepStrictEqual(recommendations, recommendBundlesForHousehold(profile.household));
+    deepStrictEqual(recommendations, store.recommendBundlesForHousehold(profile.household));
+    equal(recommendations.length, 4);
+    equal(recommendations[0].bundle.id, first);
+    equal(recommendations[0].score, score);
+    deepStrictEqual(recommendations.map((item) => item.isPrimaryMatch), [true, false, false, false]);
+    ok(recommendations.every((item) => item.score >= 0 && item.score <= 100 && item.matchReason.length > 0));
+  }
+  const parents = store.getBundleRecommendations(PARENTS_HOUSEHOLD_ID, 'adult_light');
+  deepStrictEqual(parents.map(({ bundle, score }) => [bundle.id, score]),
+    [['adult_light', 85], ['senior_care', 100], ['family_all', 60], ['kids_growth', 50]]);
+  equal(parents[0].isPrimaryMatch, true);
+  deepStrictEqual(store.recommendBundlesForHousehold(PARENTS_HOUSEHOLD_ID, 'adult_light'), parents);
+  const capped = store.getBundleRecommendations(DEFAULT_HOUSEHOLD_ID, 'kids_growth');
+  deepStrictEqual(capped.map(({ bundle, score }) => [bundle.id, score]),
+    [['kids_growth', 100], ['family_all', 88], ['adult_light', 50], ['senior_care', 50]]);
+  const household = store.getCurrentHousehold();
+  const tied = recommendBundlesForHousehold({ ...household, roleTag: 'relative', peopleCount: 1, selectedBundleId: undefined });
+  deepStrictEqual(tied.map((item) => item.bundle.id), NUTRITION_BUNDLES.map((bundle) => bundle.id));
+  deepStrictEqual(tied.map((item) => item.score), [50, 50, 50, 50]);
+  deepStrictEqual(store.getBundleRecommendations(), store.getBundleRecommendations(DEFAULT_HOUSEHOLD_ID));
+  deepStrictEqual(store.getBundleRecommendations('missing'), []);
+});
+
+test('18 applying family_all counts a household once and two orders reach fulfillment in one update', () => {
+  const store = service();
+  applied(store.switchPersona(NEW_MEMBER_ID));
+  const initial = store.getOverviewMetrics();
+  const previousUnread = store.getState().unread.admin;
+  const originalLtv = store.getCurrentMember().ltv90Days;
+  const configured = applied(store.applyBundleToHousehold(NEW_HOUSEHOLD_ID, 'family_all'));
+  equal(configured.household.selectedBundleId, 'family_all');
+  equal(configured.household.bundleAppliedDay, store.getState().currentDay);
+  equal(configured.household.preferredSkuId, OMEGA_SKU_ID);
+  deepStrictEqual(configured.orders, []);
+  equal(configured.plan.status, 'active');
+  equal(configured.plan.tier, 'flex_plan');
+  equal(configured.plan.skuId, OMEGA_SKU_ID);
+  equal(configured.plan.quantityPerPeriod, 30);
+  equal(configured.plan.cadenceDays, 14);
+  equal(store.getOverviewMetrics().bundleAdoptedHouseholds, initial.bundleAdoptedHouseholds + 1);
+  equal(store.getOverviewMetrics().bundleDistribution.family_all, initial.bundleDistribution.family_all + 1);
+  equal(store.getState().timeline[0].kind, 'bundle_applied');
+  equal(store.getState().unread.admin, previousUnread + 1);
+  equal(store.getOverviewMetrics().pendingOrders, initial.pendingOrders);
+  equal(store.getCurrentMember().ltv90Days, originalLtv);
+
+  const queueSizes: number[] = [];
+  const unsubscribe = store.subscribe(() => { queueSizes.push(store.getOverviewMetrics().pendingOrders); });
+  const { orders } = applied(store.applyBundleToHousehold(NEW_HOUSEHOLD_ID, 'family_all', { createOrder: true }));
+  unsubscribe();
+  deepStrictEqual(queueSizes, [initial.pendingOrders + 2]);
+  equal(store.getOverviewMetrics().bundleAdoptedHouseholds, initial.bundleAdoptedHouseholds + 1);
+  equal(store.getCurrentMember().ltv90Days, originalLtv + 135);
+  equal(store.getState().unread.admin, previousUnread + 2);
+  equal(store.getState().timeline[0].kind, 'bundle_applied');
+  match(store.getState().timeline[0].detail, /营养蛋全家福.*2 笔/);
+  equal(new Set(orders.map((order) => order.id)).size, 2);
+  deepStrictEqual(orders.map((order) => [order.skuId, order.quantityEggs, order.amount]),
+    [[OMEGA_SKU_ID, 20, 69], [LOWER_CHOLESTEROL_SKU_ID, 20, 66]]);
+  for (const order of orders) {
+    equal(order.bundleId, 'family_all');
+    equal(order.source, 'rhythm_reorder');
+    equal(order.householdId, NEW_HOUSEHOLD_ID);
+    equal(order.deliverySlot, '每次预约时确认');
+    ok(store.getActionQueue().some((item) => item.priority === 'P1' && item.order.id === order.id));
+    equal(applied(store.adminShipOrder(order.id)).status, 'shipping');
+    equal(applied(store.adminMarkOrderDelivered(order.id)).status, 'delivered');
+    equal(store.adminMarkOrderDelivered(order.id).ok, false);
+  }
+  equal(store.getInventoryForecast()?.estimatedRemaining, 40);
+  equal(store.getState().unread.consumer, 4);
+  equal(store.getOverviewMetrics().pendingOrders, initial.pendingOrders);
+});
+
+test('19 V1 storage restores without bundle fields and retains V2 tags, orders, and events on reload', () => {
+  const storage = memoryStorage();
+  const legacyStore = createDomainStore(storage);
+  applied(legacyStore.advanceDays(3));
+  const legacy = structuredClone(legacyStore.getState());
+  for (const household of legacy.households) {
+    delete household.selectedBundleId;
+    delete household.bundleAppliedDay;
+  }
+  for (const order of legacy.orders) delete order.bundleId;
+  storage.setItem(STORAGE_KEY, JSON.stringify({ version: 1, state: legacy }));
+
+  const restored = createDomainStore(storage);
+  deepStrictEqual(restored.getState(), legacy);
+  equal(restored.getOverviewMetrics().bundleAdoptedHouseholds, 0);
+  deepStrictEqual(restored.getOverviewMetrics().bundleDistribution, { family_all: 0, kids_growth: 0, adult_light: 0, senior_care: 0 });
+  equal(restored.getHouseholdProfile()?.bundleLabel, null);
+  applied(restored.applyBundleToHousehold(DEFAULT_HOUSEHOLD_ID, 'adult_light', { createOrder: true }));
+  const reloaded = createDomainStore(storage);
+  deepStrictEqual(reloaded.getState(), restored.getState());
+  equal(reloaded.getCurrentHousehold().bundleAppliedDay, 3);
+  equal(reloaded.getHouseholdProfile()?.bundleLabel, BUNDLE_LABELS.adult_light);
+  equal(reloaded.getMemberOrders()[0].bundleId, 'adult_light');
+  equal(reloaded.getState().timeline[0].kind, 'bundle_applied');
+  equal(JSON.parse(storage.getItem(STORAGE_KEY)!).version, 1);
+
+  for (const fields of [{ selectedBundleId: 'invalid' }, { bundleAppliedDay: '3' }]) {
+    const invalid = structuredClone(reloaded.getState());
+    Object.assign(invalid.households[0], fields);
+    storage.setItem(STORAGE_KEY, JSON.stringify({ version: 1, state: invalid }));
+    deepStrictEqual(createDomainStore(storage).getState(), createSeedState());
+  }
+  const invalidOrder = structuredClone(reloaded.getState());
+  Object.assign(invalidOrder.orders[0], { bundleId: 'invalid' });
+  storage.setItem(STORAGE_KEY, JSON.stringify({ version: 1, state: invalidOrder }));
+  deepStrictEqual(createDomainStore(storage).getState(), createSeedState());
+});
+
+test('parents quick setup reuses an existing household or creates and selects one with family care unlocked', () => {
+  const store = service();
+  const existingParent = store.getMemberHouseholds().find((household) => household.roleTag === 'parents');
+  ok(existingParent);
+  applied(store.applyBundleToHousehold(existingParent.id, 'senior_care'));
+  applied(store.selectHousehold(existingParent.id));
+  equal(store.getMemberHouseholds().length, 2);
+  equal(store.getCurrentHousehold().id, existingParent.id);
+  equal(store.getHouseholdProfile()?.bundleLabel, BUNDLE_LABELS.senior_care);
+  equal(store.getHouseholdProfile(DEFAULT_HOUSEHOLD_ID)?.bundleLabel, BUNDLE_LABELS.family_all);
+
+  applied(store.switchPersona(NEW_MEMBER_ID));
+  equal(store.getMemberHouseholds().filter((household) => household.roleTag === 'parents').length, 0);
+  const parents = applied(store.addHousehold({
+    roleTag: 'parents', label: '爸妈的家', preferredSkuId: LOWER_CHOLESTEROL_SKU_ID,
+    recipientName: '陈女士', address: '成都市锦江区',
+  }));
+  const result = applied(store.applyBundleToHousehold(parents.id, 'senior_care', { enablePlan: true, createOrder: false }));
+  equal(store.getCurrentHousehold().id, parents.id);
+  equal(result.plan.tier, 'family_care');
+  equal(result.plan.quantityPerPeriod, 20);
+  equal(result.plan.skuId, LOWER_CHOLESTEROL_SKU_ID);
+  equal(store.getCurrentMember().unlockedBenefits.find((item) => item.id === 'family_care_gift')?.status, 'available');
+  deepStrictEqual(store.getMemberHouseholds().map(({ selectedBundleId }) => selectedBundleId), [undefined, 'senior_care']);
+  equal(store.getHouseholdProfile(NEW_HOUSEHOLD_ID)?.bundleLabel, null);
+  equal(store.getHouseholdProfile(parents.id)?.bundleLabel, BUNDLE_LABELS.senior_care);
+  const event = store.getHouseholdProfile()?.timeline[0];
+  equal(event?.kind, 'bundle_applied');
+  equal(event?.entityId, 'senior_care');
+  match(event?.detail ?? '', /爸妈的家.*营养蛋青老年版/);
+  ok(store.listHouseholds().some((item) => item.id === parents.id && item.selectedBundleId === 'senior_care'));
+});
+
+test('reminder preview and dispatched message share the selected bundle and respect guardrails', () => {
+  const store = service();
+  const before = store.getOverviewMetrics();
+  const configured = applied(store.applyBundleToHousehold(DEFAULT_HOUSEHOLD_ID, 'kids_growth', { enablePlan: false }));
+  equal(configured.plan.skuId, OMEGA_SKU_ID);
+  equal(configured.household.preferredSkuId, CHILDREN_SKU_ID);
+  equal(store.getOverviewMetrics().bundleAdoptedHouseholds, before.bundleAdoptedHouseholds);
+  equal(store.getOverviewMetrics().bundleDistribution.family_all, before.bundleDistribution.family_all - 1);
+  equal(store.getOverviewMetrics().bundleDistribution.kids_growth, before.bundleDistribution.kids_growth + 1);
+  const preview = store.getReminderPreview();
+  ok(preview);
+  match(preview, /约剩 6 枚.*营养蛋儿童版/);
+  equal(store.getTouchDecision()?.reminderPreview, preview);
+  equal(store.getHouseholdProfile()?.decision.reminderPreview, preview);
+  equal(applied(store.adminDispatchReminder(DEFAULT_HOUSEHOLD_ID)).message, preview);
+  equal(store.getCurrentHousehold().activeReminderPrompt?.message, preview);
+  equal(store.getState().timeline[0].detail, preview);
+  equal(store.getReminderPreview(), null);
+  equal(store.adminDispatchReminder(DEFAULT_HOUSEHOLD_ID).ok, false);
+
+  applied(store.switchPersona(NEW_MEMBER_ID));
+  applied(store.togglePermission('marketing', true));
+  applied(store.togglePermission('household', true));
+  applied(store.submitReplenishmentFeedback(NEW_HOUSEHOLD_ID, 'needed'));
+  equal(store.getReminderPreview(), '家里的鸡蛋，还够吃吗？您可以按今天的安排确认补给。');
+});
+
+test('a rejected split leaves snapshot and persistence intact and can be retried', () => {
+  const storage = memoryStorage();
+  const store = createDomainStore(storage);
+  applied(store.switchPersona(NEW_MEMBER_ID));
+  const before = store.getState();
+  const serialized = storage.getItem(STORAGE_KEY);
+  let updates = 0;
+  store.subscribe(() => { updates += 1; });
+  equal(store.applyBundleToHousehold(DEFAULT_HOUSEHOLD_ID, 'family_all', { createOrder: true }).ok, false);
+  equal(store.applyBundleToHousehold(NEW_HOUSEHOLD_ID, 'unknown' as BundleAudienceId).ok, false);
+  const secondItem = NUTRITION_BUNDLES[0].items[1];
+  const quantity = secondItem.quantityEggs;
+  try {
+    secondItem.quantityEggs = 10;
+    equal(store.applyBundleToHousehold(NEW_HOUSEHOLD_ID, 'family_all', { createOrder: true }).ok, false);
+  } finally {
+    secondItem.quantityEggs = quantity;
+  }
+  strictEqual(store.getState(), before);
+  equal(storage.getItem(STORAGE_KEY), serialized);
+  equal(updates, 0);
+  equal(applied(store.applyBundleToHousehold(NEW_HOUSEHOLD_ID, 'family_all', { createOrder: true })).orders.length, 2);
+  equal(updates, 1);
+  deepStrictEqual(createDomainStore(storage).getState(), store.getState());
+});
+
+test('applying updates an active plan without changing its tier, and reactivates a paused plan', () => {
+  const store = service();
+  applied(store.updateRhythmPlan(DEFAULT_HOUSEHOLD_ID, { cadenceDays: 7, scheduleMode: 'regular_confirm' }));
+  const active = applied(store.applyBundleToHousehold(DEFAULT_HOUSEHOLD_ID, 'kids_growth')).plan;
+  equal(active.tier, 'reorder');
+  equal(active.skuId, CHILDREN_SKU_ID);
+  equal(active.quantityPerPeriod, 30);
+  equal(active.cadenceDays, 14);
+  equal(active.nextConfirmDay, 14);
+  applied(store.stepRhythmPlan(DEFAULT_HOUSEHOLD_ID, 'defer_3d'));
+  equal(applied(store.applyBundleToHousehold(DEFAULT_HOUSEHOLD_ID, 'kids_growth')).plan.nextConfirmDay, 17);
+  applied(store.stepRhythmPlan(DEFAULT_HOUSEHOLD_ID, 'pause'));
+  const resumed = applied(store.applyBundleToHousehold(DEFAULT_HOUSEHOLD_ID, 'kids_growth')).plan;
+  equal(resumed.tier, 'flex_plan');
+  equal(resumed.status, 'active');
+  equal(resumed.nextConfirmDay, 14);
+});
+
+test('applying on a legacy household without a plan creates one only if enabled', () => {
+  const storage = memoryStorage();
+  const legacy = createSeedState();
+  legacy.plans = legacy.plans.filter((plan) => plan.householdId !== DEFAULT_HOUSEHOLD_ID);
+  storage.setItem(STORAGE_KEY, JSON.stringify({ version: 1, state: legacy }));
+  const store = createDomainStore(storage);
+  equal(store.getRhythmPlan(), null);
+  applied(store.applyBundleToHousehold(DEFAULT_HOUSEHOLD_ID, 'adult_light', { enablePlan: false }));
+  equal(store.getRhythmPlan(), null);
+  const { plan } = applied(store.applyBundleToHousehold(DEFAULT_HOUSEHOLD_ID, 'adult_light'));
+  equal(plan.tier, 'reorder');
+  equal(plan.status, 'active');
+  equal(plan.quantityPerPeriod, 20);
+  deepStrictEqual(store.getRhythmPlan(), plan);
 });

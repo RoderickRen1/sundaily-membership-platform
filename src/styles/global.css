@@ -18,6 +18,10 @@ body {
   overflow-x: hidden;
 }
 
+body {
+  transition: background-color 360ms ease;
+}
+
 body.mode-consumer {
   background-color: var(--bg-canvas-c);
   background-image: var(--bg-ambient-glow-c);
@@ -887,6 +891,217 @@ textarea:focus-visible,
   max-height: 90vh;
   overflow-y: auto;
   animation: pageFadeIn 240ms var(--ease-spring) both;
+}
+
+.topbar-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.topbar-help-btn {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.8);
+  background: rgba(255, 255, 255, 0.62);
+  color: var(--ink-secondary);
+  display: grid;
+  place-items: center;
+  transition: all 200ms var(--ease-spring);
+  flex-shrink: 0;
+}
+
+.topbar-help-btn:hover {
+  background: #FFFFFF;
+  color: var(--brand-orange-deep);
+  border-color: rgba(255, 106, 0, 0.3);
+}
+
+.nav-pill-active-bg {
+  position: absolute;
+  inset: 0;
+  border-radius: var(--radius-pill);
+  background: #FFFFFF;
+  box-shadow: 0 4px 12px -4px rgba(32, 24, 16, 0.14);
+}
+
+.side-btn-active-bg {
+  position: absolute;
+  inset: 0;
+  border-radius: var(--radius-pill);
+  background: var(--obsidian-pill-bg);
+  box-shadow: 0 6px 16px -6px rgba(24, 24, 26, 0.35);
+}
+
+.segmented-active-bg {
+  position: absolute;
+  inset: 0;
+  border-radius: var(--radius-pill);
+  background: #FFFFFF;
+  box-shadow: 0 4px 12px -4px rgba(32, 24, 16, 0.14);
+}
+
+.mobile-tab-active-bg {
+  position: absolute;
+  inset: 0;
+  border-radius: 18px;
+  background: var(--obsidian-pill-bg);
+}
+
+/* === V2 Bundle Strip & Cards === */
+.bundle-strip-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.bundle-card {
+  text-align: left;
+  border: 1px solid rgba(255, 255, 255, 0.88);
+  background: rgba(255, 255, 255, 0.64);
+  border-radius: 22px;
+  padding: 15px 16px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 10px;
+  transition: border-color 220ms var(--ease-spring), background 220ms var(--ease-spring), box-shadow 220ms var(--ease-spring);
+}
+
+.bundle-card:hover {
+  background: rgba(255, 255, 255, 0.9);
+  border-color: rgba(255, 106, 0, 0.32);
+  box-shadow: 0 12px 26px -16px rgba(255, 106, 0, 0.25);
+}
+
+.bundle-card.primary-match {
+  border-color: rgba(255, 106, 0, 0.42);
+  background: linear-gradient(155deg, rgba(255, 250, 244, 0.92) 0%, rgba(255, 255, 255, 0.78) 100%);
+}
+
+.bundle-card.adopted {
+  border-color: rgba(38, 115, 83, 0.36);
+}
+
+/* === V2 Guided Spotlight Tour === */
+.tour-overlay-root {
+  position: fixed;
+  inset: 0;
+  z-index: 85;
+  pointer-events: auto;
+}
+
+.tour-mask-svg {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.tour-highlight-ring {
+  position: fixed;
+  top: 0;
+  left: 0;
+  pointer-events: none;
+  border-radius: 22px;
+  border: 2px solid rgba(255, 106, 0, 0.68);
+  box-shadow: 0 0 0 6px rgba(255, 106, 0, 0.14);
+}
+
+.tour-coachmark {
+  position: fixed;
+  z-index: 86;
+  width: 360px;
+  max-width: calc(100vw - 24px);
+  padding: 18px 20px;
+  border-radius: 24px;
+  background: rgba(255, 253, 249, 0.95);
+  backdrop-filter: blur(26px) saturate(165%);
+  -webkit-backdrop-filter: blur(26px) saturate(165%);
+  border: 1px solid rgba(255, 255, 255, 0.96);
+  box-shadow: 0 26px 60px -18px rgba(24, 18, 12, 0.32);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.tour-coachmark-arrow {
+  position: absolute;
+  width: 12px;
+  height: 12px;
+  background: rgba(255, 253, 249, 0.96);
+  border: 1px solid rgba(255, 255, 255, 0.96);
+  transform: rotate(45deg);
+}
+
+.tour-dots {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.tour-dot {
+  height: 6px;
+  width: 6px;
+  border-radius: 999px;
+  background: rgba(126, 120, 113, 0.28);
+  transition: width 260ms var(--ease-spring), background 220ms ease;
+}
+
+.tour-dot.active {
+  width: 18px;
+  background: var(--brand-orange);
+}
+
+.tour-dot.done {
+  background: rgba(255, 106, 0, 0.45);
+}
+
+@media (max-width: 1024px) {
+  .bundle-strip-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 768px) {
+  .topbar-help-btn {
+    width: 30px;
+    height: 30px;
+  }
+
+  .glass-subcard {
+    background: rgba(255, 255, 255, 0.68);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+
+  .bundle-strip-grid.strip-horizontal-mobile {
+    display: flex;
+    overflow-x: auto;
+    scroll-snap-type: x mandatory;
+    gap: 10px;
+    padding-bottom: 4px;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .bundle-strip-grid.strip-horizontal-mobile > .bundle-card {
+    flex: 0 0 232px;
+    scroll-snap-align: start;
+  }
+
+  .tour-coachmark.mobile-sheet {
+    left: 12px !important;
+    right: 12px !important;
+    bottom: 14px !important;
+    top: auto !important;
+    width: auto !important;
+    max-width: none;
+    max-height: 44vh;
+    overflow-y: auto;
+  }
 }
 
 /* === Mobile Bottom TabBar === */

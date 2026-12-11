@@ -1,5 +1,7 @@
 import React from 'react';
+import { motion } from 'framer-motion';
 import { formatShortDay, type InventoryForecast } from '../domain';
+import { AnimatedNumber } from './AnimatedNumber';
 
 interface ConsumptionRingProps {
   forecast: InventoryForecast;
@@ -9,6 +11,8 @@ interface ConsumptionRingProps {
   dailyConsumption: number;
   skuShortName: string;
 }
+
+const RING_SPRING = { type: 'spring' as const, stiffness: 180, damping: 24, mass: 0.9 };
 
 export function ConsumptionRing({
   forecast,
@@ -22,7 +26,7 @@ export function ConsumptionRing({
   const ratio = remaining === null ? 0.12 : Math.max(0.04, Math.min(1, remaining / capacity));
   const outerR = 82;
   const outerC = 2 * Math.PI * outerR;
-  const outerDash = outerC * ratio;
+  const outerOffset = outerC * (1 - ratio);
 
   const innerR = 67;
   const innerC = 2 * Math.PI * innerR;
@@ -31,7 +35,7 @@ export function ConsumptionRing({
     : forecast.daysUntilEmpty !== null
       ? Math.max(0.14, 1 - Math.min(1, forecast.daysUntilEmpty / 12))
       : 0.12;
-  const innerDash = innerC * windowRatio;
+  const innerOffset = innerC * (1 - windowRatio);
 
   const windowText =
     forecast.windowStartDay !== null && forecast.windowEndDay !== null
@@ -73,7 +77,7 @@ export function ConsumptionRing({
             stroke="rgba(28, 25, 23, 0.08)"
             strokeWidth="10"
           />
-          <circle
+          <motion.circle
             cx="92"
             cy="92"
             r={outerR}
@@ -81,8 +85,10 @@ export function ConsumptionRing({
             stroke="url(#eggRingGrad)"
             strokeWidth="10"
             strokeLinecap="round"
-            strokeDasharray={`${outerDash} ${outerC}`}
-            style={{ transition: 'stroke-dasharray 550ms var(--ease-spring)' }}
+            strokeDasharray={outerC}
+            initial={false}
+            animate={{ strokeDashoffset: outerOffset }}
+            transition={RING_SPRING}
           />
           <circle
             cx="92"
@@ -92,7 +98,7 @@ export function ConsumptionRing({
             stroke="rgba(28, 25, 23, 0.06)"
             strokeWidth="5"
           />
-          <circle
+          <motion.circle
             cx="92"
             cy="92"
             r={innerR}
@@ -100,8 +106,10 @@ export function ConsumptionRing({
             stroke={forecast.inWindow ? '#18181A' : '#8A8177'}
             strokeWidth="5"
             strokeLinecap="round"
-            strokeDasharray={`${innerDash} ${innerC}`}
-            style={{ transition: 'stroke-dasharray 550ms var(--ease-spring)' }}
+            strokeDasharray={innerC}
+            initial={false}
+            animate={{ strokeDashoffset: innerOffset }}
+            transition={RING_SPRING}
           />
         </svg>
 
@@ -131,7 +139,7 @@ export function ConsumptionRing({
               margin: '2px 0',
             }}
           >
-            {remaining === null ? '—' : Math.ceil(remaining)}
+            {remaining === null ? '—' : <AnimatedNumber value={Math.ceil(remaining)} />}
             <span style={{ fontSize: 13.5, fontWeight: 500, marginLeft: 3, color: 'var(--ink-secondary)' }}>枚</span>
           </div>
           <div

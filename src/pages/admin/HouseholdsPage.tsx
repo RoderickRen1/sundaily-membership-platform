@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { ArrowRight, CheckCircle2, Heart, Home, Layers, ShieldCheck } from 'lucide-react';
 import {
+  BUNDLE_LABELS,
   CHANNEL_LABELS,
   domainStore,
   formatShortDay,
@@ -207,7 +208,8 @@ export function HouseholdsPage({ focusedHouseholdId, onFocusHousehold }: Househo
                   <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                     {hhTicket && <span className="chip chip-danger" style={{ fontSize: 10.5 }}>在办售后</span>}
                     {hhForecast?.inWindow && !hhTicket && <span className="chip chip-warning" style={{ fontSize: 10.5 }}>补货窗口</span>}
-                    {hh.roleTag === 'parents' && <span className="chip chip-orange" style={{ fontSize: 10.5 }}>长辈家</span>}
+                    {hh.selectedBundleId && <span className="chip chip-orange" style={{ fontSize: 10.5 }}>{BUNDLE_LABELS[hh.selectedBundleId]}</span>}
+                    {hh.roleTag === 'parents' && <span className="chip chip-silent" style={{ fontSize: 10.5 }}>长辈家</span>}
                   </div>
                 </button>
               );
@@ -217,7 +219,7 @@ export function HouseholdsPage({ focusedHouseholdId, onFocusHousehold }: Househo
 
         {/* Right 360° Glass Profile */}
         {profile && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
+          <div data-tour="b-households-profile" style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
             {/* OneID Identity Card */}
             <section className="glass-card" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12, flexWrap: 'wrap' }}>
@@ -344,9 +346,16 @@ export function HouseholdsPage({ focusedHouseholdId, onFocusHousehold }: Househo
                         </div>
                       </div>
 
-                      <div style={{ fontSize: 12, color: 'var(--ink-secondary)', display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 6 }}>
+                      <div style={{ fontSize: 12, color: 'var(--ink-secondary)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 6 }}>
                         <span>常购：{sku.shortName}</span>
-                        <span>{p ? PLAN_TIER_LABELS[p.tier] : '未设节奏'}</span>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                          {hh.selectedBundleId && (
+                            <span className="chip chip-orange" style={{ fontSize: 10.5 }}>
+                              {BUNDLE_LABELS[hh.selectedBundleId]}
+                            </span>
+                          )}
+                          <span>{p ? PLAN_TIER_LABELS[p.tier] : '未设节奏'}</span>
+                        </div>
                       </div>
                     </div>
                   );

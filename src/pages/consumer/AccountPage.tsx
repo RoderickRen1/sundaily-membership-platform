@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
 import {
   Sparkles,
   CheckCircle2,
@@ -9,6 +10,7 @@ import {
   X,
 } from 'lucide-react';
 import {
+  BUNDLE_LABELS,
   domainStore,
   ISSUE_LABELS,
   ORDER_SOURCE_LABELS,
@@ -22,6 +24,7 @@ import {
 import { useDomainState } from '../../hooks/useDomain';
 import { useToast } from '../../components/ToastProvider';
 import { ConnectedPillButton } from '../../components/ConnectedPillButton';
+import { SPRING_SHEET } from '../../styles/motion';
 
 export function AccountPage() {
   useDomainState();
@@ -158,6 +161,9 @@ export function AccountPage() {
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                         <span className="chip chip-orange" style={{ fontSize: 11 }}>{ORDER_SOURCE_LABELS[order.source]}</span>
+                        {order.bundleId && (
+                          <span className="chip chip-success" style={{ fontSize: 11 }}>{BUNDLE_LABELS[order.bundleId]}</span>
+                        )}
                         <span style={{ fontSize: 13.5, fontWeight: 600 }}>{order.skuName}</span>
                       </div>
                       <span
@@ -380,9 +386,28 @@ export function AccountPage() {
       </div>
 
       {/* Instant Service Claim Modal */}
-      {claimOrder && (
-        <div className="modal-backdrop" onClick={() => setClaimOrder(null)}>
-          <div className="modal-panel" onClick={(e) => e.stopPropagation()} role="dialog" aria-label="鲜度与破损极速理赔">
+      <AnimatePresence>
+        {claimOrder && (
+          <motion.div
+            key="claim-backdrop"
+            className="modal-backdrop"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.18 }}
+            onClick={() => setClaimOrder(null)}
+          >
+            <motion.div
+              key="claim-panel"
+              className="modal-panel"
+              initial={{ opacity: 0, scale: 0.95, y: 12 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.95, y: 10 }}
+              transition={SPRING_SHEET}
+              onClick={(e) => e.stopPropagation()}
+              role="dialog"
+              aria-label="鲜度与破损极速理赔"
+            >
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
               <div>
                 <div className="card-kicker tabular">订单 {claimOrder.id} · {claimOrder.householdLabel}</div>
@@ -439,9 +464,10 @@ export function AccountPage() {
                 <ConnectedPillButton type="submit" label="提交极速理赔" size="sm" />
               </div>
             </form>
-          </div>
-        </div>
-      )}
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

@@ -10,7 +10,7 @@ import {
   SlidersHorizontal,
   VolumeX,
 } from 'lucide-react';
-import { domainStore, formatShortDay } from '../../domain';
+import { BUNDLE_LABELS, domainStore, formatShortDay } from '../../domain';
 import { useDomainState } from '../../hooks/useDomain';
 import { useToast } from '../../components/ToastProvider';
 import { ConnectedPillButton } from '../../components/ConnectedPillButton';
@@ -100,7 +100,7 @@ export function DecisionsPage({ focusedHouseholdId, onNavigate }: DecisionsPageP
         </div>
       </div>
 
-      <div className="grid-split-60-40" style={{ alignItems: 'start' }}>
+      <div className="grid-split-60-40" data-tour="b-decisions-guardrails" style={{ alignItems: 'start' }}>
         {/* Left 58%: Decision Banner + 6-Step Guardrail Pipeline */}
         <section className="glass-card" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
           {/* Prominent Decision Banner */}
@@ -239,10 +239,9 @@ export function DecisionsPage({ focusedHouseholdId, onNavigate }: DecisionsPageP
                   }}
                 >
                   <div style={{ fontSize: 11.5, color: 'var(--brand-orange-deep)', fontWeight: 600, marginBottom: 4 }}>
-                    将推送至 C 端首页的温情询问预览：
+                    将推送至 C 端首页的温情询问预览{household.selectedBundleId ? `（融合套餐：${BUNDLE_LABELS[household.selectedBundleId]}）` : ''}：
                   </div>
-                  “家里的鸡蛋，还够吃吗？按 {household.peopleCount} 人的日常习惯估算，家里约剩{' '}
-                  {decision.estimatedRemaining === null ? '少量' : Math.ceil(decision.estimatedRemaining)} 枚鲜蛋。”
+                  “{decision.reminderPreview ?? `家里的鸡蛋，还够吃吗？按 ${household.peopleCount} 人的日常习惯估算，家里约剩 ${decision.estimatedRemaining === null ? '少量' : Math.ceil(decision.estimatedRemaining)} 枚鲜蛋。`}”
                 </div>
 
                 <div style={{ display: 'flex', justifyContent: 'flex-end' }}>

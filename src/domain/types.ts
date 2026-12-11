@@ -37,6 +37,8 @@ export interface Household {
   stockUpdatedDay: number;           // 基线更新时的系统日序号
   stockSource: 'delivery_verified' | 'user_reported' | 'estimated';
   preferredSkuId: string;            // 常购商品 SKU ID
+  selectedBundleId?: BundleAudienceId;
+  bundleAppliedDay?: number;
   deliveryPreference: 'weekday_evening' | 'weekend_morning' | 'confirm_each_time';
   replenishmentAuth: boolean;        // 本家庭独立补货提醒授权
   lastFeedback: {
@@ -66,6 +68,57 @@ export interface RhythmPlan {
   cadenceDays: number;               // 7 | 10 | 14 | 21 | 自定义
   scheduleMode: 'regular_confirm' | 'on_demand'; // 均需每期确认，无自动扣款
   nextConfirmDay: number | null;
+}
+
+export type BundleAudienceId = 'family_all' | 'kids_growth' | 'adult_light' | 'senior_care';
+
+export interface NutritionBundleItem {
+  skuId: string;
+  quantityEggs: 10 | 20 | 30;
+  roleLabel: string;
+}
+
+export interface NutritionBundle {
+  id: BundleAudienceId;
+  name: string;
+  shortLabel: string;
+  audienceTag: string;
+  tagline: string;
+  officialFacts: string[];
+  scenarioCopy: string;
+  items: NutritionBundleItem[];
+  totalEggs: number;
+  referencePrice: number;
+  primarySkuId: string;
+  primaryQuantityEggs: 10 | 20 | 30;
+  recommendedCadenceDays: 7 | 10 | 14 | 21;
+  recommendedTier: Exclude<RhythmPlan['tier'], 'none'>;
+  supportsParentsQuickSetup?: boolean;
+}
+
+export interface BundleRecommendation {
+  bundle: NutritionBundle;
+  score: number;
+  isPrimaryMatch: boolean;
+  matchReason: string;
+}
+
+export interface ApplyBundleOptions {
+  createOrder?: boolean;
+  enablePlan?: boolean;
+}
+
+export interface ApplyBundleResult {
+  household: Household;
+  plan: RhythmPlan;
+  bundle: NutritionBundle;
+  orders: Order[];
+}
+
+export type TourStepStatus = 'pending' | 'completed' | 'skipped';
+export interface TourSideState {
+  consumer: TourStepStatus;
+  admin: TourStepStatus;
 }
 
 // 4. 日晷蛋卡（支持 12 期进度、易撕贴激活、To/From 转赠）
@@ -114,6 +167,7 @@ export interface Order {
   deliverySlot: string;
   traceBatchCode: string;            // 关联一蛋一码批次，如 "SDL-ZT261209-083"
   eggCardId?: string;
+  bundleId?: BundleAudienceId;
 }
 
 // 6. 售后工单实体（触发最高优先级信任护栏）
@@ -149,6 +203,7 @@ export interface TouchDecision {
   windowEndDay: number | null;
   estimatedRemaining: number | null;
   canDispatchOutbound: boolean;      // 控制 B 端「发送提醒」按钮是否可点
+  reminderPreview: string | null;
   ruleTrace: Array<{
     step: number;
     ruleName: string;
@@ -235,7 +290,7 @@ export type TimelineEventKind = 'household_added' | 'habits_updated' | 'plan_upd
   'permission_updated' | 'feedback_received' | 'window_entered' | 'reminder_dispatched' |
   'frequency_updated' | 'order_created' | 'order_shipped' | 'order_delivered' |
   'card_redeemed' | 'card_activated' | 'card_gifted' | 'renewal_offered' |
-  'benefit_redeemed' | 'ticket_created' | 'ticket_resolved' | 'note_submitted' | 'note_adopted';
+  'benefit_redeemed' | 'ticket_created' | 'ticket_resolved' | 'note_submitted' | 'note_adopted' | 'bundle_applied';
 export interface TimelineEvent {
   id: string;
   kind: TimelineEventKind;
@@ -262,6 +317,7 @@ export interface InventoryForecast {
 }
 export interface HouseholdProfile {
   household: Household;
+  bundleLabel: string | null;
   member: Member;
   plan: RhythmPlan | null;
   forecast: InventoryForecast;
@@ -283,6 +339,8 @@ export interface OverviewMetrics {
   renewalWindowCards: number;
   openTickets: number;
   pendingOrders: number;
+  bundleAdoptedHouseholds: number;
+  bundleDistribution: Record<BundleAudienceId, number>;
 }
 export type ActionQueueItem =
   | { priority: 'P0'; kind: 'service'; id: string; title: string; ticket: ServiceTicket }

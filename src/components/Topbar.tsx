@@ -1,4 +1,5 @@
 import React from 'react';
+import { motion } from 'framer-motion';
 import {
   Sun,
   CalendarClock,
@@ -9,8 +10,10 @@ import {
   Users,
   Sparkles,
   PackageCheck,
+  HelpCircle,
 } from 'lucide-react';
 import type { Side } from '../domain';
+import { SPRING_PILL } from '../styles/motion';
 
 export type ConsumerRoute = '/c/home' | '/c/rhythm' | '/c/card' | '/c/trace' | '/c/account';
 export type AdminRoute = '/b/overview' | '/b/households' | '/b/decisions' | '/b/fulfillment';
@@ -37,9 +40,10 @@ interface TopbarProps {
   unread: Record<Side, number>;
   onNavigate: (route: AppRoute) => void;
   onSwitchSide: (side: Side) => void;
+  onReplayTour: () => void;
 }
 
-export function Topbar({ side, route, unread, onNavigate, onSwitchSide }: TopbarProps) {
+export function Topbar({ side, route, unread, onNavigate, onSwitchSide, onReplayTour }: TopbarProps) {
   const navItems = side === 'consumer' ? CONSUMER_NAV : ADMIN_NAV;
 
   return (
@@ -61,59 +65,120 @@ export function Topbar({ side, route, unread, onNavigate, onSwitchSide }: Topbar
           </button>
 
           <nav className="topbar-nav" aria-label="主导航">
-            {navItems.map((item) => (
-              <button
-                key={item.path}
-                type="button"
-                className={`nav-pill ${route === item.path ? 'active' : ''}`}
-                onClick={() => onNavigate(item.path)}
-              >
-                {item.label}
-              </button>
-            ))}
+            {navItems.map((item) => {
+              const active = route === item.path;
+              return (
+                <button
+                  key={item.path}
+                  type="button"
+                  className={`nav-pill ${active ? 'active' : ''}`}
+                  style={{ background: 'transparent', boxShadow: 'none' }}
+                  onClick={() => onNavigate(item.path)}
+                >
+                  {active && (
+                    <motion.span
+                      layoutId={`nav-pill-${side}`}
+                      transition={SPRING_PILL}
+                      className="nav-pill-active-bg"
+                      aria-hidden="true"
+                    />
+                  )}
+                  <span style={{ position: 'relative', zIndex: 1 }}>{item.label}</span>
+                </button>
+              );
+            })}
           </nav>
 
-          <div className="side-switcher" role="group" aria-label="双端切换">
+          <div className="topbar-actions">
             <button
               type="button"
-              className={`side-btn ${side === 'consumer' ? 'active' : ''}`}
-              onClick={() => onSwitchSide('consumer')}
+              className="topbar-help-btn"
+              data-tour="topbar-help-trigger"
+              onClick={onReplayTour}
+              title="使用引导"
+              aria-label="重新打开当前端使用引导"
             >
-              <span>消费者端</span>
-              {side !== 'consumer' && unread.consumer > 0 && (
-                <span className="pulse-badge" aria-label={`${unread.consumer} 条新动态`}>
-                  {unread.consumer}
-                </span>
-              )}
+              <HelpCircle size={16} />
             </button>
-            <button
-              type="button"
-              className={`side-btn ${side === 'admin' ? 'active' : ''}`}
-              onClick={() => onSwitchSide('admin')}
-            >
-              <span>运营台</span>
-              {side !== 'admin' && unread.admin > 0 && (
-                <span className="pulse-badge" aria-label={`${unread.admin} 条新动态`}>
-                  {unread.admin}
+
+            <div className="side-switcher" data-tour="topbar-side-switch" role="group" aria-label="双端切换">
+              <button
+                type="button"
+                className={`side-btn ${side === 'consumer' ? 'active' : ''}`}
+                style={{ background: 'transparent', boxShadow: 'none' }}
+                onClick={() => onSwitchSide('consumer')}
+              >
+                {side === 'consumer' && (
+                  <motion.span
+                    layoutId="side-switch-pill"
+                    transition={SPRING_PILL}
+                    className="side-btn-active-bg"
+                    aria-hidden="true"
+                  />
+                )}
+                <span style={{ position: 'relative', zIndex: 1, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                  <span>消费者端</span>
+                  {side !== 'consumer' && unread.consumer > 0 && (
+                    <span className="pulse-badge" aria-label={`${unread.consumer} 条新动态`}>
+                      {unread.consumer}
+                    </span>
+                  )}
                 </span>
-              )}
-            </button>
+              </button>
+              <button
+                type="button"
+                className={`side-btn ${side === 'admin' ? 'active' : ''}`}
+                style={{ background: 'transparent', boxShadow: 'none' }}
+                onClick={() => onSwitchSide('admin')}
+              >
+                {side === 'admin' && (
+                  <motion.span
+                    layoutId="side-switch-pill"
+                    transition={SPRING_PILL}
+                    className="side-btn-active-bg"
+                    aria-hidden="true"
+                  />
+                )}
+                <span style={{ position: 'relative', zIndex: 1, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                  <span>运营台</span>
+                  {side !== 'admin' && unread.admin > 0 && (
+                    <span className="pulse-badge" aria-label={`${unread.admin} 条新动态`}>
+                      {unread.admin}
+                    </span>
+                  )}
+                </span>
+              </button>
+            </div>
           </div>
         </div>
       </header>
 
       <nav className="mobile-tabbar" aria-label="移动端导航">
-        {navItems.map((item) => (
-          <button
-            key={item.path}
-            type="button"
-            className={`mobile-tab-item ${route === item.path ? 'active' : ''}`}
-            onClick={() => onNavigate(item.path)}
-          >
-            {item.icon}
-            <span>{item.short}</span>
-          </button>
-        ))}
+        {navItems.map((item) => {
+          const active = route === item.path;
+          return (
+            <button
+              key={item.path}
+              type="button"
+              className={`mobile-tab-item ${active ? 'active' : ''}`}
+              style={{ position: 'relative', background: 'transparent' }}
+              onClick={() => onNavigate(item.path)}
+            >
+              {active && (
+                <motion.span
+                  layoutId={`mobile-tab-${side}`}
+                  transition={SPRING_PILL}
+                  className="mobile-tab-active-bg"
+                  aria-hidden="true"
+                />
+              )}
+              <span style={{ position: 'relative', zIndex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 3 }}>
+                {item.icon}
+                <span>{item.short}</span>
+              </span>
+            </button>
+          );
+        })}
       </nav>
     </>
   );

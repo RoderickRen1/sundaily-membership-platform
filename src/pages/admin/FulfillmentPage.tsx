@@ -10,6 +10,7 @@ import {
   Truck,
 } from 'lucide-react';
 import {
+  BUNDLE_LABELS,
   domainStore,
   isCardInRenewalWindow,
   ORDER_SOURCE_LABELS,
@@ -19,6 +20,7 @@ import {
 } from '../../domain';
 import { useDomainState } from '../../hooks/useDomain';
 import { useToast } from '../../components/ToastProvider';
+import { SegmentedGlass } from '../../components/SegmentedGlass';
 
 type FulfillmentTab = 'orders' | 'cards' | 'service';
 
@@ -50,36 +52,20 @@ export function FulfillmentPage() {
           <p className="page-subtitle">发货签收自动回补 C 端家庭库存，售后结案即时解禁静默，心声采纳自动到账阳光值。</p>
         </div>
 
-        <div className="segmented-glass" role="tablist" aria-label="履约台模块切换">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === 'orders'}
-            className={`segmented-btn ${tab === 'orders' ? 'active' : ''}`}
-            onClick={() => setTab('orders')}
-          >
-            <Package size={14} /> 订单履约 ({pendingCount} 待完成)
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === 'cards'}
-            className={`segmented-btn ${tab === 'cards' ? 'active' : ''}`}
-            onClick={() => setTab('cards')}
-          >
-            <CreditCard size={14} /> 蛋卡全周期 ({visibleCards.length})
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === 'service'}
-            className={`segmented-btn ${tab === 'service' ? 'active' : ''}`}
-            onClick={() => setTab('service')}
-          >
-            <ShieldAlert size={14} /> 售后与心声 ({openTickets.length + openNotes.length})
-          </button>
-        </div>
+        <SegmentedGlass
+          layoutId="fulfillment-page-tabs"
+          ariaLabel="履约台模块切换"
+          value={tab}
+          onChange={setTab}
+          options={[
+            { value: 'orders', label: `订单履约 (${pendingCount} 待完成)`, icon: <Package size={14} /> },
+            { value: 'cards', label: `蛋卡全周期 (${visibleCards.length})`, icon: <CreditCard size={14} /> },
+            { value: 'service', label: `售后与心声 (${openTickets.length + openNotes.length})`, icon: <ShieldAlert size={14} /> },
+          ]}
+        />
       </div>
+
+      <div data-tour="b-fulfillment-tabs">
 
       {/* Tab 1: Order Fulfillment */}
       {tab === 'orders' && (
@@ -101,6 +87,9 @@ export function FulfillmentPage() {
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 5, flex: 1, minWidth: 230 }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                       <span className="chip chip-orange" style={{ fontSize: 11 }}>{ORDER_SOURCE_LABELS[order.source]}</span>
+                      {order.bundleId && (
+                        <span className="chip chip-success" style={{ fontSize: 11 }}>{BUNDLE_LABELS[order.bundleId]}</span>
+                      )}
                       <span style={{ fontSize: 14, fontWeight: 600 }}>
                         {member?.name} · {order.householdLabel} · {order.skuName}
                       </span>
@@ -420,6 +409,7 @@ export function FulfillmentPage() {
           </section>
         </div>
       )}
+      </div>
     </div>
   );
 }

@@ -1,16 +1,17 @@
 import {
   buildActionQueue, buildHouseholdProfile, buildOverviewMetrics, evaluateTouchDecision, filterHouseholds,
-  forecastInventory, isCardActive, isCardInRenewalWindow, remainingStock,
+  forecastInventory, isCardActive, isCardInRenewalWindow, recommendBundlesForHousehold, remainingStock,
 } from './engine';
 import {
-  ACTIVATABLE_CARD_ID, ACTIVATION_CARD_NUMBER, ACTIVATION_CARD_PIN, CHANNEL_LABELS, createSeedState, dateForDay,
+  ACTIVATABLE_CARD_ID, ACTIVATION_CARD_NUMBER, ACTIVATION_CARD_PIN, BUNDLE_LABELS, CHANNEL_LABELS, createSeedState, dateForDay,
   DELIVERY_PREFERENCE_LABELS, EGG_CARD_PRODUCT, FAMILY_CARE_BENEFIT, FEEDBACK_LABELS, formatDay, formatShortDay,
-  ISSUE_LABELS, LOWER_CHOLESTEROL_SKU_ID, OMEGA_SKU_ID, PLAN_TIER_LABELS, PRODUCT_SKUS,
+  ISSUE_LABELS, LOWER_CHOLESTEROL_SKU_ID, NUTRITION_BUNDLES, OMEGA_SKU_ID, PLAN_TIER_LABELS, PRODUCT_SKUS,
   RENEWAL_BENEFIT_TITLE, TOPIC_LABELS, TRACE_BATCHES,
 } from './seed';
 import type {
-  ActionResult, AddHouseholdInput, Benefit, CoCreationInput, CoCreationNote, DomainState, EggCard, EggCardGiftInput,
-  Household, HouseholdFilter, HouseholdHabits, IssueType, Member, Order, QuickOrderSource, ReplenishmentFeedback,
+  ActionResult, AddHouseholdInput, ApplyBundleOptions, ApplyBundleResult, Benefit, BundleAudienceId, BundleRecommendation,
+  CoCreationInput, CoCreationNote, DomainState, EggCard, EggCardGiftInput,
+  Household, HouseholdFilter, HouseholdHabits, IssueType, Member, NutritionBundle, Order, QuickOrderSource, ReplenishmentFeedback,
   ResolutionAction, RhythmPlan, RhythmPlanPatch, RhythmPlanStep, ServiceTicket, Side, StorageLike,
   TimelineEvent, TimelineEventKind,
 } from './types';
@@ -49,10 +50,12 @@ const checkHabits = {
   deliveryPreference: oneOf(...Object.keys(DELIVERY_PREFERENCE_LABELS)),
 };
 const checkRole = oneOf('self', 'parents', 'relative');
+const checkBundleId = oneOf(...Object.keys(BUNDLE_LABELS));
 const checkHousehold = shape({
   ...checkHabits, id: string, memberId: string, label: string, roleTag: checkRole, recipientName: string, address: string,
   estimatedStock: nullable(nonnegative), stockUpdatedDay: dayIndex, stockSource: oneOf('delivery_verified', 'user_reported', 'estimated'),
   preferredSkuId: string, replenishmentAuth: bool, snoozeUntilDay: nullable(dayIndex),
+  selectedBundleId: optional(checkBundleId), bundleAppliedDay: optional(dayIndex),
   lastFeedback: nullable(shape({ type: oneOf(...Object.keys(FEEDBACK_LABELS)), label: string, day: dayIndex, note: optional(string) })),
   activeReminderPrompt: nullable(shape({ id: string, message: string, sentAtText: string, dismissed: bool })),
 });
@@ -78,6 +81,7 @@ const checkOrder = shape({
   skuId: string, skuName: string, quantityEggs: nonnegative, amount: nonnegative,
   status: oneOf('pending_ship', 'shipping', 'delivered', 'cancelled', 'refunded'),
   createdAtText: string, createdDay: dayIndex, deliveredDay: optional(dayIndex), deliverySlot: string, traceBatchCode: string, eggCardId: optional(string),
+  bundleId: optional(checkBundleId),
 });
 const checkIssue = oneOf(...Object.keys(ISSUE_LABELS));
 const checkResolution = oneOf('instant_refund', 'resend_box', 'coupon_care');
@@ -96,7 +100,7 @@ const checkEvent = shape({
     'household_added', 'habits_updated', 'plan_updated', 'permission_updated', 'feedback_received', 'window_entered',
     'reminder_dispatched', 'frequency_updated', 'order_created', 'order_shipped', 'order_delivered',
     'card_redeemed', 'card_activated', 'card_gifted', 'renewal_offered', 'benefit_redeemed',
-    'ticket_created', 'ticket_resolved', 'note_submitted', 'note_adopted',
+    'ticket_created', 'ticket_resolved', 'note_submitted', 'note_adopted', 'bundle_applied',
   ), side: oneOf('consumer', 'admin', 'system'), title: string, detail: string, day: dayIndex, createdAtText: string,
   memberId: string, householdId: optional(string), householdLabel: optional(string), entityId: optional(string),
 });
@@ -221,7 +225,7 @@ function refreshLtv(state: DomainState, member: Member): void {
 
 function addOrder(
   state: DomainState, household: Household, skuId: string, quantityEggs: number, source: QuickOrderSource | 'egg_card',
-  deliverySlot: string, eggCardId?: string,
+  deliverySlot: string, eggCardId?: string, bundleId?: BundleAudienceId,
 ): Order {
   const sku = findSku(skuId)!;
   const spec = findSpec(skuId, quantityEggs)!;
@@ -231,7 +235,10 @@ function addOrder(
     status: 'pending_ship', createdAtText: timestamp(state), createdDay: state.currentDay, deliverySlot,
     traceBatchCode: source === 'egg_card' || skuId === OMEGA_SKU_ID ? TRACE_BATCHES[0].code : '',
     ...(eggCardId ? { eggCardId } : {}),
+    ...(bundleId ? { bundleId } : {}),
   };
+  // Split orders share one event, so each suborder reserves an ID of its own.
+  if (bundleId) state.nextSequence += 1;
   state.orders.unshift(order);
   dismissPrompt(household);
   if (order.amount > 0) {
@@ -302,6 +309,15 @@ export function createDomainStore(storage: StorageLike | null = resolveStorage()
     const result = work(draft);
     if (result.ok) publish(draft);
     return result;
+  }
+
+  function getNutritionBundles(): NutritionBundle[] {
+    return structuredClone(NUTRITION_BUNDLES);
+  }
+
+  function getBundleRecommendations(householdId = state.activeHouseholdId, preferAudience?: BundleAudienceId): BundleRecommendation[] {
+    const household = householdFor(state, householdId);
+    return household ? recommendBundlesForHousehold(household, preferAudience) : [];
   }
 
   return {
@@ -443,6 +459,50 @@ export function createDomainStore(storage: StorageLike | null = resolveStorage()
         recordEvent(draft, 'consumer', 'plan_updated', '调整家庭补给计划',
           `${PLAN_TIER_LABELS[plan.tier]} · 每期由您确认`, household.memberId, household, plan.id);
         return success(plan, '补给计划已更新。');
+      });
+    },
+    applyBundleToHousehold(householdId: string, bundleId: BundleAudienceId, options?: ApplyBundleOptions): ActionResult<ApplyBundleResult> {
+      return transact((draft) => {
+        const household = ownedHousehold(draft, householdId);
+        if (!household) return failure('未找到当前会员的该家庭档案。');
+        const bundle = NUTRITION_BUNDLES.find((item) => item.id === bundleId);
+        if (!bundle) return failure('未找到该营养蛋套餐。');
+        if (!findSpec(bundle.primarySkuId, bundle.primaryQuantityEggs) ||
+          (options?.createOrder === true && bundle.items.some((item) => !findSpec(item.skuId, item.quantityEggs)))) {
+          return failure('该套餐包含无效的鲜蛋规格。');
+        }
+
+        household.selectedBundleId = bundle.id;
+        household.bundleAppliedDay = draft.currentDay;
+        household.preferredSkuId = bundle.primarySkuId;
+        const existing = planFor(draft, householdId);
+        // A legacy household can lack a plan. Use its defaults for the result until the caller enables one.
+        const plan = existing ?? makePlan(household);
+        if (options?.enablePlan !== false) {
+          const needsActivation = !existing || plan.tier === 'none' || plan.status !== 'active';
+          const cadenceChanged = plan.cadenceDays !== bundle.recommendedCadenceDays;
+          plan.skuId = bundle.primarySkuId;
+          plan.quantityPerPeriod = bundle.primaryQuantityEggs;
+          plan.cadenceDays = bundle.recommendedCadenceDays;
+          if (needsActivation) {
+            plan.tier = bundle.recommendedTier;
+            plan.status = 'active';
+            delete plan.priorTier;
+          }
+          if (needsActivation || cadenceChanged) {
+            plan.nextConfirmDay = plan.scheduleMode === 'regular_confirm' ? draft.currentDay + plan.cadenceDays : null;
+          }
+          if (!existing) draft.plans.push(plan);
+        }
+
+        const orders = options?.createOrder === true ? bundle.items.map((item) =>
+          addOrder(draft, household, item.skuId, item.quantityEggs, 'rhythm_reorder',
+            DELIVERY_PREFERENCE_LABELS[household.deliveryPreference], undefined, bundle.id),
+        ) : [];
+        const orderDetail = orders.length ? `已生成 ${orders.length} 笔冷链订单。` : '本次仅应用套餐，未下单。';
+        recordEvent(draft, 'consumer', 'bundle_applied', '采用人群营养蛋套餐',
+          `「${household.label}」已选择${bundle.name}。${orderDetail}`, household.memberId, household, bundle.id);
+        return success({ household, plan, bundle: structuredClone(bundle), orders }, `已应用${bundle.name}。${orderDetail}`);
       });
     },
     stepRhythmPlan(householdId: string, step: RhythmPlanStep): ActionResult<RhythmPlan> {
@@ -672,10 +732,9 @@ export function createDomainStore(storage: StorageLike | null = resolveStorage()
         const household = householdFor(draft, householdId);
         const decision = evaluateTouchDecision(draft, householdId);
         if (!household || !decision) return failure('未找到该家庭的触达决策。');
-        if (!decision.canDispatchOutbound) return failure(decision.reason);
+        const message = decision.reminderPreview;
+        if (message === null) return failure(decision.reason);
         const member = memberFor(draft, household.memberId)!;
-        const message = decision.estimatedRemaining === null ? '家里的鸡蛋，还够吃吗？您可以按今天的安排确认补给。'
-          : `家里的鸡蛋，还够吃吗？按 ${household.peopleCount} 人的日常习惯估算，家里约剩 ${Math.ceil(decision.estimatedRemaining)} 枚鲜蛋。`;
         const prompt = { id: `REM-${draft.nextSequence}`, message, sentAtText: timestamp(draft), dismissed: false };
         household.activeReminderPrompt = prompt;
         member.lastContactDay = draft.currentDay;
@@ -772,10 +831,19 @@ export function createDomainStore(storage: StorageLike | null = resolveStorage()
       return household ? forecastInventory(household, state.currentDay) : null;
     },
     getTouchDecision: (householdId: string = state.activeHouseholdId) => evaluateTouchDecision(state, householdId),
+    getReminderPreview: (householdId: string = state.activeHouseholdId) => evaluateTouchDecision(state, householdId)?.reminderPreview ?? null,
     listHouseholds: (filter: HouseholdFilter = 'all') => filterHouseholds(state, filter),
     getOverviewMetrics: () => buildOverviewMetrics(state),
     getActionQueue: () => buildActionQueue(state),
     getProductSkus: () => structuredClone(PRODUCT_SKUS),
+    getNutritionBundles,
+    getBundleCatalog: getNutritionBundles,
+    getBundleRecommendations,
+    recommendBundlesForHousehold(household?: Household | string, preferAudience?: BundleAudienceId): BundleRecommendation[] {
+      return typeof household === 'object'
+        ? recommendBundlesForHousehold(household, preferAudience)
+        : getBundleRecommendations(household, preferAudience);
+    },
     getEggCardProduct: () => structuredClone(EGG_CARD_PRODUCT),
     getTraceBatches: () => structuredClone(TRACE_BATCHES),
   };
@@ -787,11 +855,20 @@ export const store = domainStore;
 
 export const {
   getState, getServerSnapshot, subscribe, switchSide, switchPersona, advanceDays, resetDemoState,
-  selectHousehold, addHousehold, updateHouseholdHabits, updateRhythmPlan, stepRhythmPlan, togglePermission, submitReplenishmentFeedback,
+  selectHousehold, addHousehold, updateHouseholdHabits, updateRhythmPlan, applyBundleToHousehold,
+  stepRhythmPlan, togglePermission, submitReplenishmentFeedback,
   redeemEggCardPeriod, activateEggCardByPeel, transferEggCardGift, createQuickOrder, confirmOrderDelivered, redeemBenefit,
   createServiceTicket, submitCoCreationNote, queryTraceBatch, adminDispatchReminder, adminUpdateFrequencyCap,
   adminShipOrder, adminMarkOrderDelivered, adminResolveTicket, adminSendCardRenewalOffer, adminAdoptCoCreationNote,
   getCurrentMember, getCurrentHousehold, getMemberHouseholds, getMemberOrders, getMemberCards, getMemberTickets, getMemberNotes,
   getMemberTimeline, getRhythmPlan, getHouseholdProfile, getInventoryForecast, getTouchDecision, listHouseholds, getOverviewMetrics,
-  getActionQueue, getProductSkus, getEggCardProduct, getTraceBatches,
+  getActionQueue, getProductSkus, getEggCardProduct, getTraceBatches, getReminderPreview,
+  getNutritionBundles, getBundleCatalog, getBundleRecommendations,
 } = domainStore;
+
+export { BUNDLE_LABELS, NUTRITION_BUNDLES, TOUR_STORAGE_KEY } from './seed';
+export { recommendBundlesForHousehold } from './engine';
+export type {
+  ApplyBundleOptions, ApplyBundleResult, BundleAudienceId, BundleRecommendation, NutritionBundle, NutritionBundleItem,
+  TourSideState, TourStepStatus,
+} from './types';

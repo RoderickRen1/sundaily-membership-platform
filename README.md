@@ -2,7 +2,7 @@
 
 在线预览：**[https://roderickren1.github.io/sundaily-membership-platform/](https://roderickren1.github.io/sundaily-membership-platform/)**
 
-基于 **React + TypeScript + Vite** 打造的圣迪乐（SUNDaily）会员运营双端可交互展示平台，采用 iOS 暖磨砂玻璃设计体系，同源状态实时驱动 **C 端消费者体验（5 页）** 与 **B 端轻量会员运营台（4 页）**，实现 7 条跨端实时联动闭环。
+基于 **React + TypeScript + Vite + Framer Motion** 打造的圣迪乐（SUNDaily）会员运营双端可交互展示平台（V2），采用 iOS 暖磨砂玻璃设计体系，同源状态实时驱动 **C 端消费者体验（5 页）** 与 **B 端轻量会员运营台（4 页）**，内置双端 4+4 步聚光灯首次使用引导、4 套人群营养蛋套餐推荐体系及 8 条跨端实时联动闭环。
 
 ## 核心页面结构
 
