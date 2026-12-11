@@ -11,15 +11,29 @@ import {
   Sparkles,
   PackageCheck,
   HelpCircle,
+  Headphones,
 } from 'lucide-react';
 import type { Side } from '../domain';
 import { SPRING_PILL } from '../styles/motion';
+import { BrandLogo } from './BrandLogo';
 
-export type ConsumerRoute = '/c/home' | '/c/rhythm' | '/c/card' | '/c/trace' | '/c/account';
+export type ConsumerRoute =
+  | '/c/scan-redeem'
+  | '/c/home'
+  | '/c/rhythm'
+  | '/c/card'
+  | '/c/trace'
+  | '/c/account'
+  | '/c/aftersales';
 export type AdminRoute = '/b/overview' | '/b/households' | '/b/decisions' | '/b/fulfillment';
 export type AppRoute = ConsumerRoute | AdminRoute;
 
-export const CONSUMER_NAV: Array<{ path: ConsumerRoute; label: string; short: string; icon: React.ReactNode }> = [
+export const CONSUMER_NAV: Array<{
+  path: '/c/home' | '/c/rhythm' | '/c/card' | '/c/trace' | '/c/account';
+  label: string;
+  short: string;
+  icon: React.ReactNode;
+}> = [
   { path: '/c/home', label: '首页', short: '首页', icon: <Sun size={18} /> },
   { path: '/c/rhythm', label: '家庭补给', short: '补给', icon: <CalendarClock size={18} /> },
   { path: '/c/card', label: '日晷蛋卡', short: '蛋卡', icon: <CreditCard size={18} /> },
@@ -41,10 +55,20 @@ interface TopbarProps {
   onNavigate: (route: AppRoute) => void;
   onSwitchSide: (side: Side) => void;
   onReplayTour: () => void;
+  onOpenCustomerService: () => void;
 }
 
-export function Topbar({ side, route, unread, onNavigate, onSwitchSide, onReplayTour }: TopbarProps) {
+export function Topbar({
+  side,
+  route,
+  unread,
+  onNavigate,
+  onSwitchSide,
+  onReplayTour,
+  onOpenCustomerService,
+}: TopbarProps) {
   const navItems = side === 'consumer' ? CONSUMER_NAV : ADMIN_NAV;
+  const effectiveRoute = route === '/c/aftersales' ? '/c/account' : route;
 
   return (
     <>
@@ -55,18 +79,16 @@ export function Topbar({ side, route, unread, onNavigate, onSwitchSide, onReplay
             className="topbar-brand"
             onClick={() => onNavigate(side === 'consumer' ? '/c/home' : '/b/overview')}
           >
-            <span className="brand-sun-orb" aria-hidden="true" />
-            <span>
-              <div className="brand-title">圣迪乐 SUNDaily</div>
-              <div className="brand-subtitle">
-                {side === 'consumer' ? '家庭鲜蛋会员' : '会员运营台'}
-              </div>
+            <BrandLogo variant="color" height={30} className="topbar-logo-img" />
+            <span className="topbar-brand-divider" aria-hidden="true" />
+            <span className="topbar-brand-sub">
+              {side === 'consumer' ? '家庭鲜蛋会员' : '会员运营台'}
             </span>
           </button>
 
           <nav className="topbar-nav" aria-label="主导航">
             {navItems.map((item) => {
-              const active = route === item.path;
+              const active = effectiveRoute === item.path;
               return (
                 <button
                   key={item.path}
@@ -90,6 +112,19 @@ export function Topbar({ side, route, unread, onNavigate, onSwitchSide, onReplay
           </nav>
 
           <div className="topbar-actions">
+            {side === 'consumer' && (
+              <button
+                type="button"
+                className="topbar-help-btn"
+                data-tour="topbar-cs-trigger"
+                onClick={onOpenCustomerService}
+                title="在线客服"
+                aria-label="打开圣迪乐在线客服"
+              >
+                <Headphones size={15} />
+              </button>
+            )}
+
             <button
               type="button"
               className="topbar-help-btn"
@@ -155,7 +190,7 @@ export function Topbar({ side, route, unread, onNavigate, onSwitchSide, onReplay
 
       <nav className="mobile-tabbar" aria-label="移动端导航">
         {navItems.map((item) => {
-          const active = route === item.path;
+          const active = effectiveRoute === item.path;
           return (
             <button
               key={item.path}

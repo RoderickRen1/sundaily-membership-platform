@@ -15,6 +15,7 @@ import {
   isCardInRenewalWindow,
   ORDER_SOURCE_LABELS,
   ORDER_STATUS_LABELS,
+  TICKET_SOURCE_LABELS,
   TOPIC_LABELS,
   type ResolutionAction,
 } from '../../domain';
@@ -291,6 +292,11 @@ export function FulfillmentPage() {
                         <span className={`chip ${ticket.status === 'open' ? 'chip-danger' : 'chip-success'}`}>
                           {ticket.status === 'open' ? 'P0 待理赔 · 触达已静默' : '已结案'}
                         </span>
+                        {ticket.sourceChannel && (
+                          <span className="chip chip-orange" style={{ fontSize: 11 }}>
+                            {TICKET_SOURCE_LABELS[ticket.sourceChannel]}
+                          </span>
+                        )}
                         <span style={{ fontSize: 14.5, fontWeight: 600 }}>
                           {member?.name} · {ticket.householdLabel} · {ticket.issueLabel}
                         </span>
@@ -340,8 +346,23 @@ export function FulfillmentPage() {
                         </div>
                       </div>
                     ) : (
-                      <div style={{ fontSize: 12.5, color: 'var(--status-success)', background: 'var(--status-success-bg)', padding: '9px 12px', borderRadius: 12 }}>
-                        处理结果：{ticket.resolution?.summary}（{ticket.resolution?.resolvedBy} · {ticket.resolution?.resolvedAtText}）
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                        <div style={{ fontSize: 12.5, color: 'var(--status-success)', background: 'var(--status-success-bg)', padding: '9px 12px', borderRadius: 12 }}>
+                          处理结果：{ticket.resolution?.summary}（{ticket.resolution?.resolvedBy} · {ticket.resolution?.resolvedAtText}）
+                        </div>
+                        {ticket.rating && (
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', fontSize: 12.5 }}>
+                            <span style={{ color: '#FF6A00', fontWeight: 600, letterSpacing: '0.06em' }}>
+                              {'★'.repeat(ticket.rating)}{'☆'.repeat(5 - ticket.rating)}
+                            </span>
+                            {ticket.ratingTags?.map((tg) => (
+                              <span key={tg} className="chip chip-orange" style={{ fontSize: 11 }}>{tg}</span>
+                            ))}
+                            {ticket.ratingComment && (
+                              <span className="muted">“{ticket.ratingComment}”</span>
+                            )}
+                          </div>
+                        )}
                       </div>
                     )}
                   </div>

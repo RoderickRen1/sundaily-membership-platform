@@ -1,6 +1,6 @@
 import type {
   Benefit, BundleAudienceId, DomainState, EggCard, EggCardProduct, Household, Member, NutritionBundle, Order,
-  ProductSku, RhythmPlan, TraceBatch,
+  ProductSku, RhythmPlan, ServiceTicketSourceChannel, TraceBatch,
 } from './types';
 
 export const DEMO_START_DATE = '2026-12-11';
@@ -12,6 +12,14 @@ export const PARENTS_HOUSEHOLD_ID = 'HH-PARENTS';
 export const ACTIVATION_CARD_NUMBER = '8809 3210';
 export const ACTIVATION_CARD_PIN = '2026';
 export const TOUR_STORAGE_KEY = 'sundaily-membership-platform:tour:v2';
+export const ENTRY_STORAGE_KEY = 'sundaily-membership-platform:entry:v3';
+export const SCAN_DEMO_CARD_NUMBER = '8809 6820';
+export const SCAN_DEMO_CARD_PIN = '2026';
+export const OVERDUE_ONLINE_ORDER_ID = 'SDL2609080801';
+export const OVERDUE_OFFLINE_ORDER_ID = 'SDL2609040902';
+export const PENDING_RATING_TICKET_ID = 'SRV-261126-081';
+export const AFTER_SALES_SELF_SERVICE_DAYS = 7;
+export const SERVICE_RATING_TAGS = ['响应迅速', '态度暖心', '理赔爽快', '方案满意', '包装已改进'] as const;
 
 const dayMs = 86_400_000;
 export function dateForDay(day: number): string {
@@ -141,9 +149,13 @@ export const FEEDBACK_LABELS = {
 export const ISSUE_LABELS = {
   broken_1_2: '破损 1–2 枚', broken_3_plus: '破损 3 枚以上', delivery_delay: '配送延迟', freshness: '鲜度问题', other: '其他问题',
 } as const;
+export const TICKET_SOURCE_LABELS: Record<ServiceTicketSourceChannel, string> = {
+  self_service: '自助售后', online_cs: '在线客服', overdue_escalation: '超期客服转入',
+};
 export const ORDER_SOURCE_LABELS: Record<Order['source'], string> = {
   rhythm_reorder: '家庭补给', rhythm_plan: '周期补给', egg_card: '蛋卡预约',
   tmall_sync: '天猫已同步', jd_sync: '京东已同步', douyin_sync: '抖音已同步',
+  offline_store_sync: '线下商超扫码',
 };
 export const ORDER_STATUS_LABELS: Record<Order['status'], string> = {
   pending_ship: '待发货', shipping: '配送中', delivered: '已签收', cancelled: '已取消', refunded: '已退款',
@@ -299,6 +311,15 @@ export function createSeedState(): DomainState {
       status: 'delivered', createdAtText: `${formatDay(day)} 10:10`, createdDay: day, deliveredDay: day + 2,
       deliverySlot: '冷链顺丰直发', traceBatchCode: '',
     })),
+    { id: OVERDUE_ONLINE_ORDER_ID, memberId: DEFAULT_MEMBER_ID, householdId: DEFAULT_HOUSEHOLD_ID, householdLabel: '我的家',
+      source: 'tmall_sync', channelType: 'online', skuId: OMEGA_SKU_ID, skuName: PRODUCT_SKUS[0].name, quantityEggs: 30, amount: 99,
+      status: 'delivered', createdAtText: `${formatDay(-94)} 08:01`, createdDay: -94, deliveredDay: -92,
+      deliverySlot: '冷链顺丰直发', traceBatchCode: '' },
+    { id: OVERDUE_OFFLINE_ORDER_ID, memberId: DEFAULT_MEMBER_ID, householdId: DEFAULT_HOUSEHOLD_ID, householdLabel: '我的家',
+      source: 'offline_store_sync', channelType: 'offline_store', storeName: '山姆会员商店 · 成都武侯店（盒内码同步）',
+      skuId: OMEGA_SKU_ID, skuName: PRODUCT_SKUS[0].name, quantityEggs: 20, amount: 69,
+      status: 'delivered', createdAtText: `${formatDay(-98)} 09:02`, createdDay: -98, deliveredDay: -98,
+      deliverySlot: '线下门店自提 · 盒内码核验', traceBatchCode: '' },
     ...cardOrders,
   ];
   orders.sort((a, b) => b.createdDay - a.createdDay);
@@ -307,7 +328,13 @@ export function createSeedState(): DomainState {
     plans, cards, orders, unread: { consumer: 0, admin: 0 }, nextSequence: 1000,
     serviceTickets: [{ id: OPEN_TICKET_ID, memberId: GIFT_MEMBER_ID, householdId: GIFT_HOUSEHOLD_ID, householdLabel: '周阿姨的家',
       orderId: 'SDL2612100720', issueType: 'broken_1_2', issueLabel: ISSUE_LABELS.broken_1_2,
-      description: '打开时发现两枚有裂纹，其余鲜蛋完好。', status: 'open', priority: 'urgent', createdAtText: `${formatDay(0)} 08:45` }],
+      description: '打开时发现两枚有裂纹，其余鲜蛋完好。', status: 'open', priority: 'urgent', createdAtText: `${formatDay(0)} 08:45` },
+    { id: PENDING_RATING_TICKET_ID, memberId: DEFAULT_MEMBER_ID, householdId: DEFAULT_HOUSEHOLD_ID, householdLabel: '我的家',
+      orderId: 'SDL2611240110', issueType: 'broken_1_2', issueLabel: ISSUE_LABELS.broken_1_2,
+      description: '运输途中 1 枚蛋壳有轻微裂纹，已拍照上传。', status: 'resolved', priority: 'urgent',
+      sourceChannel: 'self_service', createdAtText: `${formatDay(-15)} 10:15`,
+      resolution: { action: 'instant_refund', summary: '已按破损枚数极速赔付 ¥6.90 至原账户。',
+        resolvedBy: '圣迪乐客服专员 · 周悦', resolvedAtText: `${formatDay(-15)} 10:32` } }],
     coCreationNotes: [{ id: 'NOTE-261209-101', memberId: DEFAULT_MEMBER_ID, memberName: '林婉清', householdLabel: '我的家',
       topic: 'breakfast_recipe', content: '想看看适合工作日上午的五分钟早餐做法。', interestNewProduct: false,
       status: 'submitted', createdAtText: `${formatDay(-2)} 19:10` }],

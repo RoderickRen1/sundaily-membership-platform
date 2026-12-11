@@ -1,48 +1,24 @@
 import React, { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import {
-  Plus,
-  Heart,
-  Home,
-  SlidersHorizontal,
-  ShieldCheck,
-  PauseCircle,
-  PlayCircle,
-  SkipForward,
-  Clock,
-  X,
-} from 'lucide-react';
+import { Plus, Heart, Home, SlidersHorizontal, X } from 'lucide-react';
 import {
   BUNDLE_LABELS,
   DELIVERY_PREFERENCE_LABELS,
   domainStore,
-  formatShortDay,
   LOWER_CHOLESTEROL_SKU_ID,
   OMEGA_SKU_ID,
-  PLAN_TIER_LABELS,
   PRODUCT_SKUS,
   type BundleAudienceId,
   type Household,
   type NutritionBundle,
-  type RhythmPlan,
 } from '../../domain';
 import { useDomainState } from '../../hooks/useDomain';
 import { useToast } from '../../components/ToastProvider';
 import { ConnectedPillButton } from '../../components/ConnectedPillButton';
 import { SegmentedGlass } from '../../components/SegmentedGlass';
 import { BundleRecommendations } from '../../components/BundleRecommendations';
+import { InteractiveRhythmCard } from '../../components/InteractiveRhythmCard';
 import { SPRING_SHEET } from '../../styles/motion';
-
-const TIER_CARDS: Array<{
-  tier: Exclude<RhythmPlan['tier'], 'none'>;
-  en: string;
-  desc: string;
-}> = [
-  { tier: 'reminder', en: 'Reminder', desc: '快吃完前轻问一句，无任何订单绑定，随时可停。' },
-  { tier: 'reorder', en: 'Reorder', desc: '记住常购规格与地址，一点直达确认补给。' },
-  { tier: 'flex_plan', en: 'Plan', desc: '自定 7/10/14/21 天节奏，每期由您确认后发货，绝不自动扣款。' },
-  { tier: 'family_care', en: 'Care', desc: '专为父母/亲友定制，发货与签收状态同步告知您。' },
-];
 
 interface RhythmPageProps {
   pendingParentsSetupBundleId?: BundleAudienceId | null;
@@ -87,7 +63,6 @@ export function RhythmPage({
     onConsumePendingParentsSetup?.();
   }, [pendingParentsSetupBundleId, onConsumePendingParentsSetup]);
 
-  // Sync right quick-order card when active household or its preferred SKU changes
   useEffect(() => {
     setSelectedSkuId(household.preferredSkuId);
     const sku = PRODUCT_SKUS.find((s) => s.id === household.preferredSkuId) ?? PRODUCT_SKUS[0];
@@ -104,23 +79,6 @@ export function RhythmPage({
 
   const handleSelectHousehold = (hh: Household) => {
     domainStore.selectHousehold(hh.id);
-  };
-
-  const handleSelectTier = (tier: Exclude<RhythmPlan['tier'], 'none'>) => {
-    const res = domainStore.updateRhythmPlan(household.id, {
-      tier,
-      status: 'active',
-      skuId: currentSku.id,
-      quantityPerPeriod: validSpec.quantityEggs,
-      cadenceDays,
-      scheduleMode: tier === 'flex_plan' ? 'regular_confirm' : 'on_demand',
-    });
-    pushToast(res.message, res.ok ? 'success' : 'error');
-  };
-
-  const handleStep = (step: 'defer_3d' | 'skip' | 'pause' | 'resume') => {
-    const res = domainStore.stepRhythmPlan(household.id, step);
-    pushToast(res.message, res.ok ? 'success' : 'error');
   };
 
   const handleConfirmPurchase = () => {
@@ -191,8 +149,8 @@ export function RhythmPage({
     <div>
       <div className="page-header">
         <div>
-          <h1 className="page-title">家庭补给 · Rhythm</h1>
-          <p className="page-subtitle">关爱不止一个家，每个家各自独立管理库存节奏、鲜蛋口味与提醒许可。</p>
+          <h1 className="page-title">家庭补给</h1>
+          <p className="page-subtitle">关爱不止一个家，点一点蛋托即可调余量，一滑就能挑好最省心的送蛋节奏。</p>
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
@@ -224,7 +182,7 @@ export function RhythmPage({
         </div>
       </div>
 
-      {/* V2 Full Audience Nutrition Bundle Matching Stage */}
+      {/* V2 Full Audience Nutrition Bundle Matching Stage (keeps data-tour="c-rhythm-bundles") */}
       <div style={{ marginBottom: 20 }}>
         <BundleRecommendations
           variant="full"
@@ -234,149 +192,15 @@ export function RhythmPage({
       </div>
 
       <div className="grid-split-60-40" style={{ alignItems: 'start' }}>
-        <section className="glass-card" style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12, flexWrap: 'wrap' }}>
-            <div>
-              <div className="card-kicker">{household.recipientName} · {household.address}</div>
-              <h2 className="card-title" style={{ marginTop: 3 }}>
-                {household.label} · 鲜蛋节奏档案
-              </h2>
-            </div>
-            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-              {household.selectedBundleId && (
-                <span className="chip chip-orange">{BUNDLE_LABELS[household.selectedBundleId]}</span>
-              )}
-              {household.roleTag === 'parents' && (
-                <span className="chip chip-orange">长辈关怀 · 推荐减胆固醇蛋</span>
-              )}
-              <span className={`chip ${plan?.status === 'paused' ? 'chip-silent' : 'chip-success'}`}>
-                {plan ? `${PLAN_TIER_LABELS[plan.tier]} · ${plan.status === 'active' ? '进行中' : plan.status === 'paused' ? '已暂停' : '已取消'}` : '按需补给'}
-              </span>
-            </div>
-          </div>
-
-          <div className="grid-3" style={{ gap: 12 }}>
-            <div className="glass-subcard">
-              <div style={{ fontSize: 12, color: 'var(--ink-secondary)' }}>当前估算余量</div>
-              <div className="tabular" style={{ fontSize: 24, fontWeight: 600, marginTop: 4 }}>
-                {forecast.estimatedRemaining === null ? '待校准' : `${Math.ceil(forecast.estimatedRemaining)} 枚`}
-              </div>
-              <div style={{ fontSize: 11.5, color: 'var(--ink-secondary)', marginTop: 2 }}>
-                {household.stockSource === 'delivery_verified' ? '来源：签收自动回补' : household.stockSource === 'user_reported' ? '来源：家庭自述校准' : '来源：待首次记录'}
-              </div>
-            </div>
-            <div className="glass-subcard">
-              <div style={{ fontSize: 12, color: 'var(--ink-secondary)' }}>最近一次收货</div>
-              <div className="tabular" style={{ fontSize: 20, fontWeight: 600, marginTop: 6 }}>
-                {profile?.lastDeliveryDay !== null && profile?.lastDeliveryDay !== undefined
-                  ? formatShortDay(profile.lastDeliveryDay)
-                  : '暂无记录'}
-              </div>
-              <div style={{ fontSize: 11.5, color: 'var(--ink-secondary)', marginTop: 4 }}>
-                {profile?.hasPendingOrder ? '有一笔鲜蛋正在冷链路上' : '冷链 48h 鲜达'}
-              </div>
-            </div>
-            <div className="glass-subcard">
-              <div style={{ fontSize: 12, color: 'var(--ink-secondary)' }}>下次建议确认日</div>
-              <div className="tabular" style={{ fontSize: 20, fontWeight: 600, marginTop: 6, color: forecast.inWindow ? 'var(--brand-orange-deep)' : 'var(--ink-primary)' }}>
-                {plan?.nextConfirmDay !== null && plan?.nextConfirmDay !== undefined
-                  ? formatShortDay(plan.nextConfirmDay)
-                  : forecast.windowStartDay !== null
-                    ? formatShortDay(forecast.windowStartDay)
-                    : '随时开启'}
-              </div>
-              <div style={{ fontSize: 11.5, color: 'var(--ink-secondary)', marginTop: 4 }}>
-                每期经您确认才发货
-              </div>
-            </div>
-          </div>
-
-          <div>
-            <div style={{ fontSize: 13.5, fontWeight: 600, marginBottom: 10 }}>选择适合这个家的服务深度（随时升降级）</div>
-            <div className="grid-2" style={{ gap: 12 }}>
-              {TIER_CARDS.map((item) => {
-                const active = plan?.tier === item.tier && plan.status === 'active';
-                return (
-                  <button
-                    key={item.tier}
-                    type="button"
-                    onClick={() => handleSelectTier(item.tier)}
-                    style={{
-                      textAlign: 'left',
-                      padding: 16,
-                      borderRadius: 20,
-                      border: active ? '1.5px solid var(--brand-orange)' : '1px solid rgba(255,255,255,0.88)',
-                      background: active ? '#FFFFFF' : 'rgba(255,255,255,0.58)',
-                      boxShadow: active ? '0 10px 24px -14px rgba(255,106,0,0.28)' : 'none',
-                      transition: 'all 220ms var(--ease-spring)',
-                    }}
-                  >
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
-                      <span style={{ fontSize: 14.5, fontWeight: 600 }}>{PLAN_TIER_LABELS[item.tier]}</span>
-                      <span className={`chip ${active ? 'chip-orange' : 'chip-silent'}`} style={{ fontSize: 11 }}>
-                        {item.en}
-                      </span>
-                    </div>
-                    <p style={{ margin: '7px 0 0', fontSize: 12.5, color: 'var(--ink-secondary)', lineHeight: 1.55 }}>
-                      {item.desc}
-                    </p>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-            <button type="button" className="btn-glass" onClick={() => handleStep('defer_3d')} disabled={!plan || plan.status !== 'active' || plan.tier === 'none'}>
-              <Clock size={14} /> 延后 3 天
-            </button>
-            <button type="button" className="btn-glass" onClick={() => handleStep('skip')} disabled={!plan || plan.status !== 'active' || plan.tier === 'none'}>
-              <SkipForward size={14} /> 跳过本期
-            </button>
-            {plan?.status === 'paused' ? (
-              <button type="button" className="btn-glass accent" onClick={() => handleStep('resume')}>
-                <PlayCircle size={14} /> 恢复补给计划
-              </button>
-            ) : (
-              <button type="button" className="btn-glass" onClick={() => handleStep('pause')} disabled={!plan || plan.status !== 'active' || plan.tier === 'none'}>
-                <PauseCircle size={14} /> 暂停提醒
-              </button>
-            )}
-          </div>
-
-          <div
-            className="glass-subcard"
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: 12,
-              flexWrap: 'wrap',
-              background: 'rgba(247, 243, 236, 0.72)',
-            }}
-          >
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12.5, color: 'var(--ink-secondary)' }}>
-              <ShieldCheck size={16} color="#267353" />
-              <span><strong>透明承诺：</strong>按期确认 · 绝不自动扣款 · 随时一键暂停</span>
-            </div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-              <span style={{ fontSize: 12.5, fontWeight: 500 }}>接收本家庭补货提醒</span>
-              <button
-                type="button"
-                role="switch"
-                aria-checked={household.replenishmentAuth}
-                aria-label={`开关${household.label}补货提醒`}
-                className={`ios-switch ${household.replenishmentAuth ? 'on' : ''}`}
-                onClick={() => {
-                  const res = domainStore.togglePermission('household', !household.replenishmentAuth, household.id);
-                  pushToast(res.message, res.ok ? 'success' : 'error');
-                }}
-              >
-                <span className="ios-switch-thumb" />
-              </button>
-            </div>
-          </div>
-        </section>
+        {/* V3 Rebuilt Interactive Egg Tray + 4 Plain-Language Care Modes + 30-Day Calendar */}
+        <InteractiveRhythmCard
+          household={household}
+          plan={plan}
+          forecast={forecast}
+          lastDeliveryDay={profile?.lastDeliveryDay ?? null}
+          cadenceDays={cadenceDays}
+          onChangeCadence={setCadenceDays}
+        />
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
           <section className="glass-card" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
@@ -394,7 +218,7 @@ export function RhythmPage({
                 onChange={setPurchaseMode}
                 options={[
                   { value: 'single', label: '单次鲜蛋补给' },
-                  { value: 'plan', label: '弹性周期确认' },
+                  { value: 'plan', label: '定期提醒确认' },
                 ]}
               />
             </div>
@@ -586,7 +410,7 @@ export function RhythmPage({
             >
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
                 <div>
-                  <div className="card-kicker">Multi-Home 家庭关爱</div>
+                  <div className="card-kicker">多家庭鲜蛋照护</div>
                   <h3 className="card-title" style={{ marginTop: 2 }}>新增家人的鲜蛋档案</h3>
                 </div>
                 <button

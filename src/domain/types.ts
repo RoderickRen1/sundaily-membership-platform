@@ -140,6 +140,7 @@ export interface EggCard {
     blessing: string;
     giftedAtText: string;
   };
+  receivedGiftMeta?: { origin: 'gift' | 'self'; fromName?: string; toName?: string; blessing?: string };
   redemptionHistory: Array<{
     period: number;
     dateText: string;
@@ -149,13 +150,42 @@ export interface EggCard {
   }>;
 }
 
+export interface ScanRedeemInput {
+  cardNumber: string;
+  pin: string;
+  origin: 'gift' | 'self';
+  fromName?: string;
+  blessing?: string;
+  recipientName: string;
+  householdLabel: string;
+  roleTag: 'self' | 'parents';
+  address: string;
+  peopleCount: number;
+  deliveryPreference: Household['deliveryPreference'];
+  deliverySlot: string;
+  enableGentleReminder?: boolean;
+}
+
+export interface ScanRedeemResult {
+  member: Member;
+  household: Household;
+  plan: RhythmPlan;
+  card: EggCard;
+  order: Order;
+}
+
+export type OrderChannelType = 'online' | 'offline_store';
+
 // 5. 订单实体（贯穿 C 端下单/约蛋与 B 端履约回补）
 export interface Order {
   id: string;                        // 如 "SDL2612110418"
   memberId: string;
   householdId: string;
   householdLabel: string;
-  source: 'rhythm_reorder' | 'rhythm_plan' | 'egg_card' | 'tmall_sync' | 'jd_sync' | 'douyin_sync';
+  source: 'rhythm_reorder' | 'rhythm_plan' | 'egg_card' | 'tmall_sync' | 'jd_sync' | 'douyin_sync' | 'offline_store_sync';
+  channelType?: OrderChannelType;
+  storeName?: string;
+  afterSalesWindowDays?: number;
   skuId: string;
   skuName: string;
   quantityEggs: number;              // 10 | 20 | 30
@@ -170,6 +200,19 @@ export interface Order {
   bundleId?: BundleAudienceId;
 }
 
+export interface OrderAfterSalesEligibility {
+  orderId: string;
+  channelType: OrderChannelType;
+  eligibleForSelfService: boolean;
+  expired: boolean;
+  deadlineDay: number | null;
+  deadlineText: string | null;
+  statusBadgeText: string;
+}
+
+export type ServiceTicketSourceChannel = 'self_service' | 'online_cs' | 'overdue_escalation';
+export type ServiceRatingScore = 1 | 2 | 3 | 4 | 5;
+
 // 6. 售后工单实体（触发最高优先级信任护栏）
 export interface ServiceTicket {
   id: string;                        // 如 "SRV-261211-092"
@@ -183,12 +226,28 @@ export interface ServiceTicket {
   status: 'open' | 'resolved';
   priority: 'urgent' | 'normal';
   createdAtText: string;
+  sourceChannel?: ServiceTicketSourceChannel;
+  escalatedFromCs?: boolean;
+  rating?: ServiceRatingScore;
+  ratingTags?: string[];
+  ratingComment?: string;
+  ratedAtText?: string;
   resolution?: {
     action: 'instant_refund' | 'resend_box' | 'coupon_care';
     summary: string;                 // 如 "已极速赔付 ¥12.00 至原账户"
     resolvedBy: string;              // 如 "圣迪乐客服专员 · 周悦"
     resolvedAtText: string;
   };
+}
+
+export interface CustomerChatMessage {
+  id: string;
+  memberId: string;
+  sender: 'user' | 'assistant' | 'system';
+  text: string;
+  createdAtText: string;
+  attachedOrderId?: string;
+  quickAction?: 'escalate_overdue' | 'view_aftersales' | 'view_trace' | 'view_card' | 'rate_service';
 }
 
 // 7. 智能触达决策结果（实时计算，不落冗余静态态）
@@ -290,7 +349,8 @@ export type TimelineEventKind = 'household_added' | 'habits_updated' | 'plan_upd
   'permission_updated' | 'feedback_received' | 'window_entered' | 'reminder_dispatched' |
   'frequency_updated' | 'order_created' | 'order_shipped' | 'order_delivered' |
   'card_redeemed' | 'card_activated' | 'card_gifted' | 'renewal_offered' |
-  'benefit_redeemed' | 'ticket_created' | 'ticket_resolved' | 'note_submitted' | 'note_adopted' | 'bundle_applied';
+  'benefit_redeemed' | 'ticket_created' | 'ticket_resolved' | 'note_submitted' | 'note_adopted' | 'bundle_applied' |
+  'ticket_rated' | 'stock_calibrated' | 'egg_card_scan_activated';
 export interface TimelineEvent {
   id: string;
   kind: TimelineEventKind;
@@ -338,6 +398,10 @@ export interface OverviewMetrics {
   activeCards: number;
   renewalWindowCards: number;
   openTickets: number;
+  overdueEscalatedTickets: number;
+  pendingRatingTickets: number;
+  ratedTicketsCount: number;
+  avgServiceRating: number | null;
   pendingOrders: number;
   bundleAdoptedHouseholds: number;
   bundleDistribution: Record<BundleAudienceId, number>;
@@ -359,6 +423,7 @@ export interface DomainState {
   orders: Order[];
   serviceTickets: ServiceTicket[];
   coCreationNotes: CoCreationNote[];
+  chatMessages?: CustomerChatMessage[];
   timeline: TimelineEvent[];
   unread: Record<Side, number>;
   nextSequence: number;

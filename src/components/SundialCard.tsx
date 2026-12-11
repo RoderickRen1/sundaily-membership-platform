@@ -4,6 +4,7 @@ import { Sparkles, Eye } from 'lucide-react';
 import type { EggCard } from '../domain';
 import { SPRING_SHEET } from '../styles/motion';
 import { SegmentedGlass } from './SegmentedGlass';
+import { BrandLogo } from './BrandLogo';
 
 interface SundialCardProps {
   card: EggCard;
@@ -94,18 +95,10 @@ export function SundialCard({ card, compact = false }: SundialCardProps) {
           }}
         >
           <div style={{ display: 'flex', flexDirection: 'column', gap: 12, minWidth: 0 }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              <span
-                style={{
-                  width: 10,
-                  height: 10,
-                  borderRadius: '50%',
-                  background: 'var(--brand-yolk-gradient)',
-                  boxShadow: '0 0 10px rgba(255, 106, 0, 0.45)',
-                }}
-              />
-              <span style={{ fontSize: 11.5, letterSpacing: '0.12em', color: '#9D7B46', fontWeight: 600 }}>
-                SUNDAILY · CERAMIC SUNDIAL
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+              <BrandLogo variant="color" height={22} />
+              <span style={{ fontSize: 11, letterSpacing: '0.12em', color: '#9D7B46', fontWeight: 600 }}>
+                CERAMIC SUNDIAL
               </span>
             </div>
             <div>

@@ -1,18 +1,19 @@
 import {
-  buildActionQueue, buildHouseholdProfile, buildOverviewMetrics, evaluateTouchDecision, filterHouseholds,
-  forecastInventory, isCardActive, isCardInRenewalWindow, recommendBundlesForHousehold, remainingStock,
+  buildActionQueue, buildHouseholdProfile, buildOverviewMetrics, evaluateOrderAfterSales, evaluateTouchDecision, filterHouseholds,
+  forecastInventory, isCardActive, isCardInRenewalWindow, isPendingOrder, recommendBundlesForHousehold, remainingStock,
 } from './engine';
 import {
   ACTIVATABLE_CARD_ID, ACTIVATION_CARD_NUMBER, ACTIVATION_CARD_PIN, BUNDLE_LABELS, CHANNEL_LABELS, createSeedState, dateForDay,
   DELIVERY_PREFERENCE_LABELS, EGG_CARD_PRODUCT, FAMILY_CARE_BENEFIT, FEEDBACK_LABELS, formatDay, formatShortDay,
-  ISSUE_LABELS, LOWER_CHOLESTEROL_SKU_ID, NUTRITION_BUNDLES, OMEGA_SKU_ID, PLAN_TIER_LABELS, PRODUCT_SKUS,
-  RENEWAL_BENEFIT_TITLE, TOPIC_LABELS, TRACE_BATCHES,
+  ISSUE_LABELS, LOWER_CHOLESTEROL_SKU_ID, NUTRITION_BUNDLES, OMEGA_SKU_ID, ORDER_SOURCE_LABELS, PLAN_TIER_LABELS, PRODUCT_SKUS,
+  RENEWAL_BENEFIT_TITLE, TICKET_SOURCE_LABELS, TOPIC_LABELS, TRACE_BATCHES,
 } from './seed';
 import type {
   ActionResult, AddHouseholdInput, ApplyBundleOptions, ApplyBundleResult, Benefit, BundleAudienceId, BundleRecommendation,
-  CoCreationInput, CoCreationNote, DomainState, EggCard, EggCardGiftInput,
+  CoCreationInput, CoCreationNote, CustomerChatMessage, DomainState, EggCard, EggCardGiftInput,
   Household, HouseholdFilter, HouseholdHabits, IssueType, Member, NutritionBundle, Order, QuickOrderSource, ReplenishmentFeedback,
-  ResolutionAction, RhythmPlan, RhythmPlanPatch, RhythmPlanStep, ServiceTicket, Side, StorageLike,
+  OrderAfterSalesEligibility, ResolutionAction, RhythmPlan, RhythmPlanPatch, RhythmPlanStep, ScanRedeemInput, ScanRedeemResult,
+  ServiceRatingScore, ServiceTicket, ServiceTicketSourceChannel, Side, StorageLike,
   TimelineEvent, TimelineEventKind,
 } from './types';
 
@@ -68,16 +69,19 @@ const checkPlan = shape({
   cadenceDays: (value) => typeof value === 'number' && validCadence(value), scheduleMode: checkScheduleMode, nextConfirmDay: nullable(dayIndex),
 });
 const checkCardOrderStatus = oneOf('delivered', 'shipping', 'pending_ship');
+const checkCardOrigin = oneOf('gift', 'self');
 const checkCard = shape({
   id: string, cardNumber: string, memberId: string, title: string, skuId: string, eggsPerPeriod: nonnegative,
   totalPeriods: nonnegative, redeemedPeriods: nonnegative, status: oneOf('unactivated', 'active', 'gifted', 'completed'),
   expiresAt: isoDate, renewalOfferSent: bool,
   giftInfo: optional(shape({ toName: string, fromName: string, blessing: string, giftedAtText: string })),
+  receivedGiftMeta: optional(shape({ origin: checkCardOrigin, fromName: optional(string), toName: optional(string), blessing: optional(string) })),
   redemptionHistory: list(shape({ period: nonnegative, dateText: string, householdLabel: string, orderId: string, status: checkCardOrderStatus })),
 });
 const checkOrder = shape({
   id: string, memberId: string, householdId: string, householdLabel: string,
-  source: oneOf('rhythm_reorder', 'rhythm_plan', 'egg_card', 'tmall_sync', 'jd_sync', 'douyin_sync'),
+  source: oneOf(...Object.keys(ORDER_SOURCE_LABELS)),
+  channelType: optional(oneOf('online', 'offline_store')), storeName: optional(string), afterSalesWindowDays: optional(nonnegative),
   skuId: string, skuName: string, quantityEggs: nonnegative, amount: nonnegative,
   status: oneOf('pending_ship', 'shipping', 'delivered', 'cancelled', 'refunded'),
   createdAtText: string, createdDay: dayIndex, deliveredDay: optional(dayIndex), deliverySlot: string, traceBatchCode: string, eggCardId: optional(string),
@@ -85,10 +89,20 @@ const checkOrder = shape({
 });
 const checkIssue = oneOf(...Object.keys(ISSUE_LABELS));
 const checkResolution = oneOf('instant_refund', 'resend_box', 'coupon_care');
+const checkRating = (value: unknown): value is ServiceRatingScore =>
+  typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= 5;
 const checkTicket = shape({
   id: string, memberId: string, householdId: string, householdLabel: string, orderId: string, issueType: checkIssue,
   issueLabel: string, description: string, status: oneOf('open', 'resolved'), priority: oneOf('urgent', 'normal'), createdAtText: string,
   resolution: optional(shape({ action: checkResolution, summary: string, resolvedBy: string, resolvedAtText: string })),
+  sourceChannel: optional(oneOf(...Object.keys(TICKET_SOURCE_LABELS))), escalatedFromCs: optional(bool),
+  rating: optional(checkRating), ratingTags: optional(list(string)), ratingComment: optional(string), ratedAtText: optional(string),
+});
+const checkChatSender = oneOf('user', 'assistant', 'system');
+const checkChatQuickAction = oneOf('escalate_overdue', 'view_aftersales', 'view_trace', 'view_card', 'rate_service');
+const checkChatMessage = shape({
+  id: string, memberId: string, sender: checkChatSender, text: string, createdAtText: string,
+  attachedOrderId: optional(string), quickAction: optional(checkChatQuickAction),
 });
 const checkTopic = oneOf(...Object.keys(TOPIC_LABELS));
 const checkNote = shape({
@@ -101,6 +115,7 @@ const checkEvent = shape({
     'reminder_dispatched', 'frequency_updated', 'order_created', 'order_shipped', 'order_delivered',
     'card_redeemed', 'card_activated', 'card_gifted', 'renewal_offered', 'benefit_redeemed',
     'ticket_created', 'ticket_resolved', 'note_submitted', 'note_adopted', 'bundle_applied',
+    'ticket_rated', 'stock_calibrated', 'egg_card_scan_activated',
   ), side: oneOf('consumer', 'admin', 'system'), title: string, detail: string, day: dayIndex, createdAtText: string,
   memberId: string, householdId: optional(string), householdLabel: optional(string), entityId: optional(string),
 });
@@ -109,6 +124,7 @@ const checkStateShape = shape({
   currentDay: dayIndex, side: checkSide, activeMemberId: string, activeHouseholdId: string,
   members: list(checkMember), households: list(checkHousehold), plans: list(checkPlan), cards: list(checkCard),
   orders: list(checkOrder), serviceTickets: list(checkTicket), coCreationNotes: list(checkNote), timeline: list(checkEvent),
+  chatMessages: optional(list(checkChatMessage)),
   unread: shape({ consumer: nonnegative, admin: nonnegative }), nextSequence: integer,
 });
 
@@ -133,7 +149,9 @@ function validState(value: unknown): value is DomainState {
       (!order.eggCardId || cards.has(order.eggCardId))) &&
     state.serviceTickets.every((ticket) => orders.get(ticket.orderId)?.householdId === ticket.householdId &&
       households.get(ticket.householdId) === ticket.memberId) &&
-    state.coCreationNotes.every((note) => members.has(note.memberId));
+    state.coCreationNotes.every((note) => members.has(note.memberId)) &&
+    (state.chatMessages?.every((message) => members.has(message.memberId) &&
+      (message.attachedOrderId === undefined || orders.get(message.attachedOrderId)?.memberId === message.memberId)) ?? true);
 }
 
 function resolveStorage(): StorageLike | null {
@@ -175,6 +193,8 @@ const ownedHousehold = (state: DomainState, id: string) => state.households.find
 const planFor = (state: DomainState, id: string) => state.plans.find((plan) => plan.householdId === id);
 const orderFor = (state: DomainState, id: string) => state.orders.find((order) => order.id === id);
 const normalizeCardNumber = (numberText: string) => numberText.trim().toUpperCase().replace(/^SDL[\s-]*/, '').replace(/[\s-]/g, '');
+const isRegisteredCardNumber = (state: DomainState, normalizedNumber: string) => state.cards.some((card) =>
+  (card.status !== 'unactivated' || card.redeemedPeriods > 0) && normalizeCardNumber(card.cardNumber) === normalizedNumber);
 const refDate = (day: number) => dateForDay(day).slice(2).replace(/-/g, '');
 
 function timestamp(state: DomainState): string {
@@ -286,6 +306,39 @@ function receiveOrder(state: DomainState, id: string, side: Side): ActionResult<
   recordEvent(state, side, 'order_delivered', '冷链鲜蛋已签收', `${household.label}的鲜蛋库存已增加 ${order.quantityEggs} 枚。`,
     order.memberId, household, order.id);
   return success(order, '已确认签收，家庭库存已更新。');
+}
+
+function openServiceTicket(
+  draft: DomainState, orderId: string, issueType: IssueType, description: string, viaCustomerService: boolean,
+): ActionResult<ServiceTicket> {
+  const order = orderFor(draft, orderId);
+  if (!order || order.memberId !== draft.activeMemberId) return failure('未找到当前会员的该笔订单。');
+  if (!checkIssue(issueType)) return failure('请选择需要处理的售后问题。');
+  if (typeof description !== 'string') return failure('请提供有效的售后说明。');
+  const { expired } = evaluateOrderAfterSales(order, draft.currentDay);
+  if (!viaCustomerService) {
+    if (expired) return failure('该订单自助售后申请时效已过，请联系在线客服处理。');
+    if (order.status !== 'delivered' && !(issueType === 'delivery_delay' && isPendingOrder(order))) {
+      return failure('当前订单状态无法提交这类售后申请。');
+    }
+  }
+  if (draft.serviceTickets.some((item) => item.orderId === orderId && item.status === 'open')) {
+    return failure('已有在办工单，处理进度可在订单中查看。');
+  }
+  const household = householdFor(draft, order.householdId)!;
+  const sourceChannel: ServiceTicketSourceChannel = viaCustomerService ? (expired ? 'overdue_escalation' : 'online_cs') : 'self_service';
+  const ticket: ServiceTicket = {
+    id: `SRV-${refDate(draft.currentDay)}-${draft.nextSequence}`,
+    memberId: order.memberId, householdId: household.id, householdLabel: household.label, orderId,
+    issueType, issueLabel: ISSUE_LABELS[issueType], description: description.trim() || ISSUE_LABELS[issueType],
+    status: 'open', priority: viaCustomerService || issueType !== 'other' ? 'urgent' : 'normal', createdAtText: timestamp(draft),
+    sourceChannel, ...(viaCustomerService ? { escalatedFromCs: true } : {}),
+  };
+  draft.serviceTickets.unshift(ticket);
+  dismissPrompt(household);
+  const title = viaCustomerService ? (expired ? '超期订单转人工售后' : '在线客服提交售后') : '提交鲜蛋售后';
+  recordEvent(draft, 'consumer', 'ticket_created', title, ticket.issueLabel, order.memberId, household, ticket.id);
+  return success(ticket, '已收到您的售后申请，我们会优先处理。');
 }
 
 /** An independent store for tests or an embedded view. Pass null to disable persistence. */
@@ -598,6 +651,89 @@ export function createDomainStore(storage: StorageLike | null = resolveStorage()
         return success(household, type === 'snooze' ? '已停止该家庭的补货提醒。' : '已记下您的反馈，补货时间已更新。');
       });
     },
+    adjustHouseholdRemainingEggs(householdId: string, remainingEggs: number, note?: string): ActionResult<Household> {
+      return transact((draft) => {
+        const household = ownedHousehold(draft, householdId);
+        if (!household) return failure('未找到当前会员的该家庭档案。');
+        if (!nonnegative(remainingEggs) || remainingEggs > 60) return failure('请填写 0–60 枚的有效鲜蛋余量。');
+        if (!optional(string)(note)) return failure('请提供有效的余量备注。');
+        household.estimatedStock = Math.round(remainingEggs * 2) / 2;
+        household.stockUpdatedDay = draft.currentDay;
+        household.stockSource = 'user_reported';
+        const detail = `约剩 ${household.estimatedStock} 枚${note?.trim() ? ` · ${note.trim()}` : ''}`;
+        recordEvent(draft, 'consumer', 'stock_calibrated', '手动校准鲜蛋余量', detail, household.memberId, household);
+        return success(household, '鲜蛋余量已更新。');
+      });
+    },
+    completeScanEggCardRedemption(input: ScanRedeemInput): ActionResult<ScanRedeemResult> {
+      return transact((draft) => {
+        if (!isRecord(input) || typeof input.cardNumber !== 'string' || typeof input.pin !== 'string') {
+          return failure('请输入有效的实体蛋卡卡号与 4–6 位数字密码。');
+        }
+        const cardNumber = normalizeCardNumber(input.cardNumber);
+        if (!/^\d{8}$/.test(cardNumber) || !/^\d{4,6}$/.test(input.pin.trim())) {
+          return failure('请输入有效的实体蛋卡卡号与 4–6 位数字密码。');
+        }
+        if (isRegisteredCardNumber(draft, cardNumber)) {
+          return failure('该实体蛋卡已完成首盒兑换，请直接进入会员主页查看进度。');
+        }
+        const { recipientName, householdLabel, address, deliverySlot, roleTag, peopleCount, deliveryPreference,
+          origin, fromName, blessing, enableGentleReminder } = input;
+        if (typeof recipientName !== 'string' || !recipientName.trim() || typeof householdLabel !== 'string' ||
+          !householdLabel.trim() || typeof address !== 'string' || !address.trim()) {
+          return failure('请填写收货人、家庭称呼和收货地址。');
+        }
+        if ((roleTag !== 'self' && roleTag !== 'parents') || !checkHabits.peopleCount(peopleCount) ||
+          !checkHabits.deliveryPreference(deliveryPreference) || typeof deliverySlot !== 'string' || !deliverySlot.trim()) {
+          return failure('请检查收货家庭、食用人数和配送时段。');
+        }
+        if (!checkCardOrigin(origin) || !optional(string)(fromName) || !optional(string)(blessing) || !optional(bool)(enableGentleReminder)) {
+          return failure('请检查蛋卡来源、礼赠信息和提醒设置。');
+        }
+
+        const seq = draft.nextSequence++;
+        const name = recipientName.trim();
+        const wantsReminder = enableGentleReminder ?? true;
+        const member: Member = {
+          id: `MEM-SCAN-${seq}`, name, avatarInitials: name.slice(0, 1), phoneMasked: `139****${String(seq).slice(-4)}`,
+          tier: 'gold', joinedDays: 0, sunlightPoints: 300, lifecycleStage: 'first_buy', channelsMerged: ['offline_qr', 'miniprogram'],
+          ltv90Days: 0, firstOrderValue: 0, verifiedPurchases: 0, marketingOptIn: wantsReminder, frequencyCapDays: 3, lastContactDay: null,
+          unlockedBenefits: [{ id: 'welcome_eggs', title: '入会鲜蛋礼', desc: '加入圣迪乐家庭会员，收下第一份晨光心意。', status: 'available' }],
+        };
+        if (roleTag === 'parents') unlockBenefit(member, FAMILY_CARE_BENEFIT);
+        const household: Household = {
+          id: `HH-SCAN-${seq}`, memberId: member.id, label: householdLabel.trim(), roleTag, recipientName: name, address: address.trim(),
+          peopleCount, dailyConsumption: Math.max(1, Math.min(6, Math.round(peopleCount * 0.8 * 2) / 2)),
+          estimatedStock: 0, stockUpdatedDay: draft.currentDay, stockSource: 'estimated', preferredSkuId: OMEGA_SKU_ID,
+          selectedBundleId: roleTag === 'parents' ? 'senior_care' : peopleCount >= 3 ? 'family_all' : 'adult_light',
+          bundleAppliedDay: draft.currentDay, deliveryPreference, replenishmentAuth: wantsReminder,
+          lastFeedback: null, snoozeUntilDay: null, activeReminderPrompt: null,
+        };
+        const plan: RhythmPlan = {
+          ...makePlan(household), tier: roleTag === 'parents' ? 'family_care' : 'reminder', quantityPerPeriod: 30,
+        };
+        const card: EggCard = {
+          id: `CARD-SCAN-${seq}`, memberId: member.id, cardNumber: `${cardNumber.slice(0, 4)} ${cardNumber.slice(4)}`,
+          title: 'OMEGA-3 营养礼遇年卡 · 日晷旗舰版', skuId: OMEGA_SKU_ID, eggsPerPeriod: 30, totalPeriods: 12, redeemedPeriods: 1,
+          status: 'active', expiresAt: dateForDay(draft.currentDay + 365), renewalOfferSent: false,
+          receivedGiftMeta: { origin, toName: name, ...(fromName === undefined ? {} : { fromName: fromName.trim() }),
+            ...(blessing === undefined ? {} : { blessing: blessing.trim() }) },
+          redemptionHistory: [],
+        };
+        draft.members.push(member);
+        draft.households.push(household);
+        draft.plans.push(plan);
+        draft.cards.push(card);
+        const order = addOrder(draft, household, OMEGA_SKU_ID, 30, 'egg_card', deliverySlot.trim(), card.id);
+        card.redemptionHistory = [{ period: 1, dateText: formatDay(draft.currentDay), householdLabel: household.label,
+          orderId: order.id, status: 'pending_ship' }];
+        draft.activeMemberId = member.id;
+        draft.activeHouseholdId = household.id;
+        recordEvent(draft, 'consumer', 'egg_card_scan_activated', '实体蛋卡扫码入会 · 已预约第 1 期',
+          `${name}完成蛋卡激活并预约首盒 30 枚鲜蛋（送往${household.label}）`, member.id, household, card.id);
+        return success({ member, household, plan, card, order }, '蛋卡已激活，第 1 盒鲜蛋预约成功！');
+      });
+    },
     redeemEggCardPeriod(cardId: string, householdId: string, deliverySlot: string): ActionResult<Order> {
       return transact((draft) => {
         const household = ownedHousehold(draft, householdId);
@@ -627,7 +763,9 @@ export function createDomainStore(storage: StorageLike | null = resolveStorage()
         const specPeel = normalizedNumber === '88095518' && normalizedPin === '649218';
         if (!primary && !specPeel) return failure('卡号或密码不正确，请核对卡背后重试。');
         const card = draft.cards.find((item) => item.id === ACTIVATABLE_CARD_ID);
-        if (!card || card.status !== 'unactivated') return failure('这张蛋卡已绑定，无法再次激活。');
+        if (!card || card.status !== 'unactivated' || isRegisteredCardNumber(draft, normalizedNumber)) {
+          return failure('这张蛋卡已绑定，无法再次激活。');
+        }
         if (card.expiresAt < dateForDay(draft.currentDay)) return failure('这张蛋卡已过有效期。');
         card.status = 'active';
         card.memberId = draft.activeMemberId;
@@ -684,25 +822,54 @@ export function createDomainStore(storage: StorageLike | null = resolveStorage()
       });
     },
     createServiceTicket(orderId: string, issueType: IssueType, description: string): ActionResult<ServiceTicket> {
+      return transact((draft) => openServiceTicket(draft, orderId, issueType, description, false));
+    },
+    createOverdueServiceEscalation(orderId: string, issueType: IssueType, description: string): ActionResult<ServiceTicket> {
+      return transact((draft) => openServiceTicket(draft, orderId, issueType, description, true));
+    },
+    submitServiceRating(ticketId: string, rating: ServiceRatingScore, tags?: string[], comment?: string): ActionResult<ServiceTicket> {
       return transact((draft) => {
-        const order = orderFor(draft, orderId);
-        if (!order || order.memberId !== draft.activeMemberId) return failure('未找到当前会员的该笔订单。');
-        if (!checkIssue(issueType)) return failure('请选择需要处理的售后问题。');
-        if (order.status !== 'delivered' && !(issueType === 'delivery_delay' && (order.status === 'pending_ship' || order.status === 'shipping'))) {
-          return failure('当前订单状态无法提交这类售后申请。');
+        const ticket = draft.serviceTickets.find((item) => item.id === ticketId && item.memberId === draft.activeMemberId);
+        if (!ticket || ticket.status !== 'resolved') return failure('仅可评价当前会员已结案的售后工单。');
+        if (ticket.rating !== undefined) return failure('这笔售后已经评价过了。');
+        if (!checkRating(rating)) return failure('请选择 1–5 星的售后评分。');
+        if (!optional(list(string))(tags) || !optional(string)(comment)) return failure('请提供有效的评价标签和留言。');
+        ticket.rating = rating;
+        if (tags !== undefined) ticket.ratingTags = [...tags];
+        if (comment !== undefined) ticket.ratingComment = comment.trim();
+        ticket.ratedAtText = timestamp(draft);
+        recordEvent(draft, 'consumer', 'ticket_rated', '收到鲜蛋售后评价', `会员为本次售后评了 ${rating} 星。`,
+          ticket.memberId, householdFor(draft, ticket.householdId), ticket.id);
+        return success(ticket, '感谢您对这次售后服务的评价。');
+      });
+    },
+    appendCustomerChatMessage(input: {
+      sender: CustomerChatMessage['sender']; text: string; attachedOrderId?: string; quickAction?: CustomerChatMessage['quickAction'];
+    }): ActionResult<CustomerChatMessage> {
+      return transact((draft) => {
+        if (!isRecord(input) || !checkChatSender(input.sender) || typeof input.text !== 'string' || !input.text.trim() ||
+          !optional(string)(input.attachedOrderId) || !optional(checkChatQuickAction)(input.quickAction)) {
+          return failure('请提供有效的客服消息。');
         }
-        if (draft.serviceTickets.some((item) => item.orderId === orderId && item.status === 'open')) return failure('已有在办工单，处理进度可在订单中查看。');
-        const household = householdFor(draft, order.householdId)!;
-        const ticket: ServiceTicket = {
-          id: `SRV-${refDate(draft.currentDay)}-${draft.nextSequence}`,
-          memberId: order.memberId, householdId: household.id, householdLabel: household.label, orderId,
-          issueType, issueLabel: ISSUE_LABELS[issueType], description: description.trim() || ISSUE_LABELS[issueType],
-          status: 'open', priority: issueType === 'other' ? 'normal' : 'urgent', createdAtText: timestamp(draft),
+        const { attachedOrderId, quickAction } = input;
+        const memberId = draft.activeMemberId;
+        if (attachedOrderId !== undefined && orderFor(draft, attachedOrderId)?.memberId !== memberId) {
+          return failure('仅可发送当前会员的订单。');
+        }
+        const createdAtText = timestamp(draft);
+        const message: CustomerChatMessage = {
+          id: `CHAT-${draft.nextSequence++}`, memberId, sender: input.sender, text: input.text.trim(), createdAtText,
+          ...(attachedOrderId === undefined ? {} : { attachedOrderId }), ...(quickAction === undefined ? {} : { quickAction }),
         };
-        draft.serviceTickets.unshift(ticket);
-        dismissPrompt(household);
-        recordEvent(draft, 'consumer', 'ticket_created', '提交鲜蛋售后', ticket.issueLabel, order.memberId, household, ticket.id);
-        return success(ticket, '已收到您的售后申请，我们会优先处理。');
+        (draft.chatMessages ??= []).push(message);
+        return success(message, '客服消息已保存。');
+      });
+    },
+    clearCustomerChat(memberId: string = state.activeMemberId): ActionResult<void> {
+      return transact((draft) => {
+        if (!memberFor(draft, memberId)) return failure('未找到该会员的客服会话。');
+        if (draft.chatMessages) draft.chatMessages = draft.chatMessages.filter((message) => message.memberId !== memberId);
+        return success(undefined, '客服会话已清空。');
       });
     },
     submitCoCreationNote(input: CoCreationInput): ActionResult<CoCreationNote> {
@@ -820,6 +987,12 @@ export function createDomainStore(storage: StorageLike | null = resolveStorage()
     getCurrentHousehold: () => householdFor(state, state.activeHouseholdId)!,
     getMemberHouseholds: (memberId: string = state.activeMemberId) => state.households.filter((item) => item.memberId === memberId),
     getMemberOrders: (memberId: string = state.activeMemberId) => state.orders.filter((item) => item.memberId === memberId),
+    getOrderAfterSalesEligibility(orderId: string): OrderAfterSalesEligibility | null {
+      const order = orderFor(state, orderId);
+      return order?.memberId === state.activeMemberId ? evaluateOrderAfterSales(order, state.currentDay) : null;
+    },
+    getMemberChatMessages: (memberId: string = state.activeMemberId): CustomerChatMessage[] =>
+      state.chatMessages?.filter((message) => message.memberId === memberId) ?? [],
     getMemberCards: (memberId: string = state.activeMemberId) => state.cards.filter((item) => item.memberId === memberId && item.status !== 'unactivated'),
     getMemberTickets: (memberId: string = state.activeMemberId) => state.serviceTickets.filter((item) => item.memberId === memberId),
     getMemberNotes: (memberId: string = state.activeMemberId) => state.coCreationNotes.filter((item) => item.memberId === memberId),
@@ -856,14 +1029,15 @@ export const store = domainStore;
 export const {
   getState, getServerSnapshot, subscribe, switchSide, switchPersona, advanceDays, resetDemoState,
   selectHousehold, addHousehold, updateHouseholdHabits, updateRhythmPlan, applyBundleToHousehold,
-  stepRhythmPlan, togglePermission, submitReplenishmentFeedback,
+  stepRhythmPlan, togglePermission, submitReplenishmentFeedback, adjustHouseholdRemainingEggs, completeScanEggCardRedemption,
   redeemEggCardPeriod, activateEggCardByPeel, transferEggCardGift, createQuickOrder, confirmOrderDelivered, redeemBenefit,
-  createServiceTicket, submitCoCreationNote, queryTraceBatch, adminDispatchReminder, adminUpdateFrequencyCap,
+  createServiceTicket, createOverdueServiceEscalation, submitServiceRating, appendCustomerChatMessage, clearCustomerChat,
+  submitCoCreationNote, queryTraceBatch, adminDispatchReminder, adminUpdateFrequencyCap,
   adminShipOrder, adminMarkOrderDelivered, adminResolveTicket, adminSendCardRenewalOffer, adminAdoptCoCreationNote,
   getCurrentMember, getCurrentHousehold, getMemberHouseholds, getMemberOrders, getMemberCards, getMemberTickets, getMemberNotes,
   getMemberTimeline, getRhythmPlan, getHouseholdProfile, getInventoryForecast, getTouchDecision, listHouseholds, getOverviewMetrics,
   getActionQueue, getProductSkus, getEggCardProduct, getTraceBatches, getReminderPreview,
-  getNutritionBundles, getBundleCatalog, getBundleRecommendations,
+  getNutritionBundles, getBundleCatalog, getBundleRecommendations, getOrderAfterSalesEligibility, getMemberChatMessages,
 } = domainStore;
 
 export { BUNDLE_LABELS, NUTRITION_BUNDLES, TOUR_STORAGE_KEY } from './seed';

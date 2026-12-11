@@ -1,5 +1,5 @@
 import React from 'react';
-import { motion } from 'framer-motion';
+import { LayoutGroup, motion } from 'framer-motion';
 import { SPRING_PILL } from '../styles/motion';
 
 export interface SegmentedOption<T extends string> {
@@ -28,6 +28,7 @@ export function SegmentedGlass<T extends string>({
   compact = false,
 }: SegmentedGlassProps<T>) {
   return (
+    <LayoutGroup id={layoutId}>
     <div className="segmented-glass" role={role} aria-label={ariaLabel}>
       {options.map((opt) => {
         const active = opt.value === value;
@@ -64,5 +65,6 @@ export function SegmentedGlass<T extends string>({
         );
       })}
     </div>
+    </LayoutGroup>
   );
 }

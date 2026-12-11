@@ -680,3 +680,263 @@ test('applying on a legacy household without a plan creates one only if enabled'
   equal(plan.quantityPerPeriod, 20);
   deepStrictEqual(store.getRhythmPlan(), plan);
 });
+
+import {
+  evaluateOrderAfterSales, getOrderChannelType, OVERDUE_OFFLINE_ORDER_ID, OVERDUE_ONLINE_ORDER_ID, PENDING_RATING_TICKET_ID,
+  SCAN_DEMO_CARD_NUMBER, SCAN_DEMO_CARD_PIN, SERVICE_RATING_TAGS, type ScanRedeemInput, type ServiceRatingScore,
+} from '../src/domain/index';
+
+const scanInput: ScanRedeemInput = {
+  cardNumber: ' sdl-8809-6820 ', pin: SCAN_DEMO_CARD_PIN, origin: 'gift', fromName: ' 林婉清 ', blessing: ' 每天都有热乎的早餐。 ',
+  recipientName: ' 苏晴 ', householdLabel: ' 我的家 ', roleTag: 'self', address: ' 成都高新区 · 悠方寓所 ', peopleCount: 3,
+  deliveryPreference: 'confirm_each_time', deliverySlot: ' 明日冷链直发 ',
+};
+
+test('25 · after-sales policies distinguish channel, delivery and deadline boundaries', () => {
+  const store = service();
+  const state = store.getState();
+  deepStrictEqual(store.getOrderAfterSalesEligibility(HOME_ORDER_ID), {
+    orderId: HOME_ORDER_ID, channelType: 'online', eligibleForSelfService: true, expired: false, deadlineDay: 7,
+    deadlineText: '2026.12.18 23:59', statusBadgeText: '签收 48h 内 · 支持极速破损理赔',
+  });
+  for (const [orderId, channelType, deadlineText] of [
+    [OVERDUE_ONLINE_ORDER_ID, 'online', '2026.09.17 23:59'], [OVERDUE_OFFLINE_ORDER_ID, 'offline_store', '2026.09.11 23:59'],
+  ]) {
+    const order = store.getMemberOrders().find((item) => item.id === orderId);
+    ok(order && order.createdDay <= -90);
+    const eligibility = store.getOrderAfterSalesEligibility(orderId);
+    ok(eligibility);
+    equal(eligibility.channelType, channelType);
+    equal(eligibility.expired, true);
+    equal(eligibility.eligibleForSelfService, false);
+    equal(eligibility.deadlineText, deadlineText);
+    equal(eligibility.statusBadgeText, '已超过售后期');
+    const result = store.createServiceTicket(orderId, 'freshness', '超过自助时效');
+    if (result.ok) throw new Error('Expected overdue self-service to fail');
+    equal(result.error, '该订单自助售后申请时效已过，请联系在线客服处理。');
+    strictEqual(store.getState(), state);
+  }
+  const offline = store.getMemberOrders().find((order) => order.id === OVERDUE_OFFLINE_ORDER_ID)!;
+  const home = store.getMemberOrders().find((order) => order.id === HOME_ORDER_ID)!;
+  equal(getOrderChannelType({ ...offline, channelType: undefined }), 'offline_store');
+  equal(getOrderChannelType({ ...offline, channelType: 'online' }), 'online');
+  const withCustomWindow = { ...home, deliveredDay: undefined, afterSalesWindowDays: 3 };
+  equal(evaluateOrderAfterSales(withCustomWindow, 3).statusBadgeText, '自助售后期内');
+  equal(evaluateOrderAfterSales(withCustomWindow, 3).eligibleForSelfService, true);
+  equal(evaluateOrderAfterSales(withCustomWindow, 4).expired, true);
+  deepStrictEqual(evaluateOrderAfterSales({ ...home, status: 'shipping' }, 0), {
+    orderId: HOME_ORDER_ID, channelType: 'online', eligibleForSelfService: false, expired: false, deadlineDay: null,
+    deadlineText: null, statusBadgeText: '配送中',
+  });
+  equal(applied(store.createServiceTicket(HOME_ORDER_ID, 'freshness', '')).sourceChannel, 'self_service');
+});
+
+test('26 · offline overdue escalation is P0, pauses reminders and clears the rule after resolution', () => {
+  const store = service();
+  applied(store.adminDispatchReminder(DEFAULT_HOUSEHOLD_ID));
+  const before = store.getState();
+  const ticket = applied(store.createOverdueServiceEscalation(OVERDUE_OFFLINE_ORDER_ID, 'other', ' 请协助处理 '));
+  equal(ticket.sourceChannel, 'overdue_escalation');
+  equal(ticket.escalatedFromCs, true);
+  equal(ticket.priority, 'urgent');
+  equal(ticket.description, '请协助处理');
+  equal(store.getActionQueue()[0].id, ticket.id);
+  equal(store.getActionQueue()[0].priority, 'P0');
+  assertRule(store, 1, 'execute');
+  equal(store.getCurrentHousehold().activeReminderPrompt?.dismissed, true);
+  equal(store.getState().timeline[0].title, '超期订单转人工售后');
+  equal(store.getState().unread.admin, before.unread.admin + 1);
+  equal(store.getOverviewMetrics().overdueEscalatedTickets, 1);
+  const escalated = store.getState();
+  equal(store.createOverdueServiceEscalation(OVERDUE_OFFLINE_ORDER_ID, 'other', '').ok, false);
+  equal(store.createOverdueServiceEscalation('SDL2612100720', 'other', '').ok, false);
+  strictEqual(store.getState(), escalated);
+  applied(store.adminResolveTicket(ticket.id, 'coupon_care', ''));
+  equal(decision(store).ruleTrace[0].status, 'pass');
+  equal(store.getActionQueue().some((item) => item.id === ticket.id), false);
+  equal(store.getOverviewMetrics().overdueEscalatedTickets, 1);
+  const inWindow = applied(store.createOverdueServiceEscalation(HOME_ORDER_ID, 'other', ''));
+  equal(inWindow.sourceChannel, 'online_cs');
+  equal(inWindow.priority, 'urgent');
+});
+
+test('27 · members can rate their resolved ticket once and update the admin metrics', () => {
+  const store = service();
+  const before = store.getOverviewMetrics();
+  equal(before.avgServiceRating, null);
+  const previous = store.getState();
+  equal(store.getMemberTickets().find((ticket) => ticket.id === PENDING_RATING_TICKET_ID)?.orderId, 'SDL2611240110');
+  equal(store.submitServiceRating(PENDING_RATING_TICKET_ID, 4.5 as ServiceRatingScore).ok, false);
+  equal(store.submitServiceRating(OPEN_TICKET_ID, 5).ok, false);
+  strictEqual(store.getState(), previous);
+  const tags = [...SERVICE_RATING_TAGS.slice(0, 2)];
+  const ticket = applied(store.submitServiceRating(PENDING_RATING_TICKET_ID, 5, tags, ' 谢谢客服 '));
+  equal(ticket.rating, 5);
+  deepStrictEqual(ticket.ratingTags, tags);
+  tags.pop();
+  equal(ticket.ratingTags?.length, 2);
+  equal(ticket.ratingComment, '谢谢客服');
+  ok(ticket.ratedAtText);
+  const rated = store.getState();
+  equal(store.submitServiceRating(ticket.id, 4).ok, false);
+  strictEqual(store.getState(), rated);
+  equal(store.getOverviewMetrics().pendingRatingTickets, before.pendingRatingTickets - 1);
+  equal(store.getOverviewMetrics().ratedTicketsCount, 1);
+  equal(store.getOverviewMetrics().avgServiceRating, 5);
+  equal(rated.timeline[0].kind, 'ticket_rated');
+  equal(rated.unread.admin, previous.unread.admin + 1);
+  const second = applied(store.createOverdueServiceEscalation(OVERDUE_ONLINE_ORDER_ID, 'freshness', ''));
+  applied(store.adminResolveTicket(second.id, 'instant_refund', ''));
+  applied(store.submitServiceRating(second.id, 3));
+  const third = applied(store.createServiceTicket(HOME_ORDER_ID, 'freshness', ''));
+  applied(store.adminResolveTicket(third.id, 'instant_refund', ''));
+  applied(store.submitServiceRating(third.id, 5));
+  equal(store.getOverviewMetrics().avgServiceRating, 4.3);
+});
+
+test('28 · calibrating stock updates the forecast, profile and event atomically', () => {
+  const store = service();
+  const before = store.getState();
+  for (const amount of [-1, 61, NaN, Infinity]) equal(store.adjustHouseholdRemainingEggs(DEFAULT_HOUSEHOLD_ID, amount).ok, false);
+  equal(store.adjustHouseholdRemainingEggs(GIFT_HOUSEHOLD_ID, 2).ok, false);
+  strictEqual(store.getState(), before);
+  const household = applied(store.adjustHouseholdRemainingEggs(DEFAULT_HOUSEHOLD_ID, 2, '早餐吃了 2 枚'));
+  equal(household.estimatedStock, 2);
+  equal(household.stockUpdatedDay, store.getState().currentDay);
+  equal(household.stockSource, 'user_reported');
+  equal(store.getInventoryForecast()?.daysUntilEmpty, 1);
+  equal(store.getInventoryForecast()?.inWindow, true);
+  equal(store.getHouseholdProfile()?.forecast.estimatedRemaining, 2);
+  equal(store.getState().timeline[0].kind, 'stock_calibrated');
+  match(store.getState().timeline[0].detail, /早餐吃了 2 枚/);
+  equal(store.getState().unread.admin, before.unread.admin + 1);
+  equal(applied(store.adjustHouseholdRemainingEggs(DEFAULT_HOUSEHOLD_ID, 3.3)).estimatedStock, 3.5);
+});
+
+test('29 · chats persist by member, and legacy snapshots restore without new keys', () => {
+  const storage = memoryStorage();
+  const legacy = createSeedState();
+  legacy.orders = legacy.orders.filter(({ id }) => id !== OVERDUE_ONLINE_ORDER_ID && id !== OVERDUE_OFFLINE_ORDER_ID);
+  legacy.serviceTickets = legacy.serviceTickets.filter(({ id }) => id !== PENDING_RATING_TICKET_ID);
+  legacy.currentDay = 2;
+  storage.setItem(STORAGE_KEY, JSON.stringify({ version: 1, state: legacy }));
+  const store = createDomainStore(storage);
+  deepStrictEqual(store.getState(), legacy);
+  equal('chatMessages' in store.getState(), false);
+  deepStrictEqual(store.getMemberChatMessages(), []);
+  const message = applied(store.appendCustomerChatMessage({ sender: 'user', text: '你好，请查收订单', attachedOrderId: HOME_ORDER_ID }));
+  const reply = applied(store.appendCustomerChatMessage({ sender: 'assistant', text: '已收到订单', quickAction: 'view_aftersales' }));
+  applied(store.switchPersona(GIFT_MEMBER_ID));
+  deepStrictEqual(store.getMemberChatMessages(), []);
+  const before = store.getState();
+  const beforeStorage = storage.getItem(STORAGE_KEY);
+  equal(store.appendCustomerChatMessage({ sender: 'user', text: '别人的订单', attachedOrderId: HOME_ORDER_ID }).ok, false);
+  equal(store.appendCustomerChatMessage({ sender: 'user', text: ' ' }).ok, false);
+  strictEqual(store.getState(), before);
+  equal(storage.getItem(STORAGE_KEY), beforeStorage);
+  const giftMessage = applied(store.appendCustomerChatMessage({ sender: 'user', text: '查询我的蛋卡' }));
+  const restored = createDomainStore(storage);
+  deepStrictEqual(restored.getMemberChatMessages(), [giftMessage]);
+  deepStrictEqual(restored.getMemberChatMessages(DEFAULT_MEMBER_ID), [message, reply]);
+  applied(restored.clearCustomerChat());
+  deepStrictEqual(createDomainStore(storage).getMemberChatMessages(), []);
+  deepStrictEqual(createDomainStore(storage).getMemberChatMessages(DEFAULT_MEMBER_ID), [message, reply]);
+  const corrupt = { ...restored.getState(), chatMessages: [{ ...message, memberId: GIFT_MEMBER_ID }] };
+  storage.setItem(STORAGE_KEY, JSON.stringify({ version: 1, state: corrupt }));
+  deepStrictEqual(createDomainStore(storage).getState(), createSeedState());
+});
+
+test('30 · gift scan creates one member, household, plan, card and protected zero-value first order', () => {
+  const storage = memoryStorage();
+  const store = createDomainStore(storage);
+  const before = store.getState();
+  const metrics = store.getOverviewMetrics();
+  for (const invalid of [{ pin: '12ab' }, { cardNumber: 'SDL-INVALID' }, { peopleCount: 12.5 }, { peopleCount: 0 },
+    { householdLabel: ' ' }, { address: ' ' }, { recipientName: ' ' }, { deliverySlot: ' ' }]) {
+    equal(store.completeScanEggCardRedemption({ ...scanInput, ...invalid }).ok, false);
+  }
+  strictEqual(store.getState(), before);
+  equal(storage.getItem(STORAGE_KEY), null);
+  let publishes = 0;
+  const unsubscribe = store.subscribe(() => { publishes += 1; });
+  const { member, household, plan, card, order } = applied(store.completeScanEggCardRedemption(scanInput));
+  equal(publishes, 1);
+  equal(store.getState().activeMemberId, member.id);
+  equal(store.getState().activeHouseholdId, household.id);
+  equal(store.getState().members.length, 4);
+  equal(store.getState().plans.length, before.plans.length + 1);
+  equal(store.getState().orders.length, before.orders.length + 1);
+  deepStrictEqual(member.channelsMerged, ['offline_qr', 'miniprogram']);
+  equal(member.sunlightPoints, 300);
+  equal(member.lifecycleStage, 'first_buy');
+  equal(member.unlockedBenefits.find((benefit) => benefit.title === '入会鲜蛋礼')?.status, 'available');
+  equal(household.peopleCount, 3);
+  equal(household.dailyConsumption, 2.5);
+  equal(household.selectedBundleId, 'family_all');
+  equal(plan.householdId, household.id);
+  equal(plan.tier, 'reminder');
+  equal(plan.scheduleMode, 'on_demand');
+  equal(card.cardNumber, SCAN_DEMO_CARD_NUMBER);
+  equal(card.redeemedPeriods, 1);
+  equal(card.totalPeriods, 12);
+  deepStrictEqual(card.receivedGiftMeta, { origin: 'gift', fromName: '林婉清', toName: '苏晴', blessing: '每天都有热乎的早餐。' });
+  equal(order.status, 'pending_ship');
+  equal(order.deliverySlot, '明日冷链直发');
+  equal(order.amount, 0);
+  equal(order.quantityEggs, 30);
+  equal(order.eggCardId, card.id);
+  equal(store.getOverviewMetrics().activeHouseholds, metrics.activeHouseholds + 1);
+  equal(store.getOverviewMetrics().activeCards, metrics.activeCards + 1);
+  equal(store.getOverviewMetrics().pendingOrders, metrics.pendingOrders + 1);
+  equal(store.getState().unread.admin, before.unread.admin + 1);
+  equal(store.getState().timeline[0].kind, 'egg_card_scan_activated');
+  assertRule(store, 3, 'delay', household.id);
+  equal(store.adminDispatchReminder(household.id).ok, false);
+  ok(store.getActionQueue().some((item) => item.priority === 'P1' && item.id === order.id));
+  const committed = store.getState();
+  const persisted = storage.getItem(STORAGE_KEY);
+  const retry = store.completeScanEggCardRedemption({ ...scanInput, cardNumber: '88096820' });
+  if (retry.ok) throw new Error('Expected a duplicate card to fail');
+  equal(retry.error, '该实体蛋卡已完成首盒兑换，请直接进入会员主页查看进度。');
+  equal(store.completeScanEggCardRedemption({ ...scanInput, cardNumber: '88094176' }).ok, false);
+  strictEqual(store.getState(), committed);
+  equal(storage.getItem(STORAGE_KEY), persisted);
+  equal(publishes, 1);
+  deepStrictEqual(createDomainStore(storage).getState(), committed);
+  unsubscribe();
+});
+
+test('31 · self-purchased scan card ships, replenishes by 30 on receipt and round-trips storage', () => {
+  const storage = memoryStorage();
+  const store = createDomainStore(storage);
+  const { fromName: _fromName, blessing: _blessing, ...input } = scanInput;
+  const { member, household, plan, card, order } = applied(store.completeScanEggCardRedemption({
+    ...input, cardNumber: '8809 6821', origin: 'self', roleTag: 'parents', peopleCount: 12, enableGentleReminder: false,
+  }));
+  equal(member.marketingOptIn, false);
+  equal(member.unlockedBenefits.find((benefit) => benefit.title === '家庭关爱专属礼')?.status, 'available');
+  equal(household.replenishmentAuth, false);
+  equal(household.dailyConsumption, 6);
+  equal(household.selectedBundleId, 'senior_care');
+  equal(plan.tier, 'family_care');
+  equal(plan.quantityPerPeriod, 30);
+  equal(household.estimatedStock, 0);
+  equal(store.adminMarkOrderDelivered(order.id).ok, false);
+  applied(store.adminShipOrder(order.id));
+  equal(store.getMemberCards()[0].redemptionHistory[0].status, 'shipping');
+  equal(store.getInventoryForecast()?.estimatedRemaining, 0);
+  applied(store.adminMarkOrderDelivered(order.id));
+  equal(store.getCurrentHousehold().estimatedStock, 30);
+  equal(store.getCurrentHousehold().stockSource, 'delivery_verified');
+  equal(store.getMemberCards()[0].redemptionHistory[0].status, 'delivered');
+  equal(store.getOrderAfterSalesEligibility(order.id)?.eligibleForSelfService, true);
+  const committed = store.getState();
+  equal(store.adminMarkOrderDelivered(order.id).ok, false);
+  strictEqual(store.getState(), committed);
+  const restored = createDomainStore(storage);
+  deepStrictEqual(restored.getState(), committed);
+  equal(restored.getCurrentMember().id, member.id);
+  equal(restored.getCurrentMember().verifiedPurchases, 0);
+  equal(restored.getMemberCards()[0].id, card.id);
+  deepStrictEqual(restored.getMemberCards()[0].receivedGiftMeta, { origin: 'self', toName: '苏晴' });
+});

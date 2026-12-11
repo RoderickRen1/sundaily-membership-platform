@@ -16,6 +16,7 @@ import {
   domainStore,
   formatDay,
   ORDER_SOURCE_LABELS,
+  TICKET_SOURCE_LABELS,
   type BundleAudienceId,
 } from '../../domain';
 import { useDomainState } from '../../hooks/useDomain';
@@ -127,7 +128,11 @@ export function OverviewPage({ onNavigate, onFocusHousehold }: OverviewPageProps
             <span style={{ fontSize: 13.5, fontWeight: 500, color: 'var(--ink-secondary)', marginLeft: 4 }}>单</span>
           </div>
           <div style={{ fontSize: 12, color: metrics.openTickets > 0 ? 'var(--status-danger)' : 'var(--status-success)' }}>
-            {metrics.openTickets > 0 ? 'P0 置顶 · 已自动静默相关触达' : '全部已结案 · 家庭体验健康'}
+            {metrics.openTickets > 0
+              ? `P0 置顶 · 含客服转入 ${metrics.overdueEscalatedTickets} 单`
+              : metrics.avgServiceRating !== null
+                ? `全部结案 · 售后均分 ${metrics.avgServiceRating} ★`
+                : '全部已结案 · 家庭体验健康'}
           </div>
         </div>
       </motion.div>
@@ -153,12 +158,17 @@ export function OverviewPage({ onNavigate, onFocusHousehold }: OverviewPageProps
             已采纳 {metrics.bundleAdoptedHouseholds} / {metrics.activeHouseholds} 户
           </span>
         </div>
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
           {BUNDLE_ORDER.map((bid) => (
             <span key={bid} className="chip chip-silent tabular" style={{ fontSize: 12 }}>
               {BUNDLE_LABELS[bid]}：<strong style={{ color: 'var(--ink-primary)' }}>{metrics.bundleDistribution[bid] ?? 0} 户</strong>
             </span>
           ))}
+          {metrics.avgServiceRating !== null && (
+            <span className="chip chip-success tabular" style={{ fontSize: 12 }}>
+              售后满意度 {metrics.avgServiceRating} ★（{metrics.ratedTicketsCount} 评）
+            </span>
+          )}
         </div>
       </motion.section>
 
@@ -204,6 +214,11 @@ export function OverviewPage({ onNavigate, onFocusHousehold }: OverviewPageProps
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 5, flex: 1, minWidth: 200 }}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                         <span className={`chip ${badgeClass}`}>{item.priority}</span>
+                        {item.kind === 'service' && item.ticket.sourceChannel && (
+                          <span className="chip chip-orange" style={{ fontSize: 11 }}>
+                            {TICKET_SOURCE_LABELS[item.ticket.sourceChannel]}
+                          </span>
+                        )}
                         <span style={{ fontSize: 14.5, fontWeight: 600 }}>{item.title}</span>
                       </div>
                       <div style={{ fontSize: 12.5, color: 'var(--ink-secondary)' }}>

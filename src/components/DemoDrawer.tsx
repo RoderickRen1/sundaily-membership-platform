@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Settings2, RotateCcw, CalendarPlus, UserCheck, X, Compass } from 'lucide-react';
+import { Settings2, RotateCcw, CalendarPlus, UserCheck, X, Compass, QrCode } from 'lucide-react';
 import { domainStore, formatDay, PERSONAS } from '../domain';
 import { useDomainState } from '../hooks/useDomain';
 import { useToast } from './ToastProvider';
@@ -8,10 +8,11 @@ import { SPRING_SHEET } from '../styles/motion';
 
 interface DemoDrawerProps {
   onReplayTour: () => void;
-  onResetTour: () => void;
+  onReplayScanRedeem: () => void;
+  onResetAll: () => void;
 }
 
-export function DemoDrawer({ onReplayTour, onResetTour }: DemoDrawerProps) {
+export function DemoDrawer({ onReplayTour, onReplayScanRedeem, onResetAll }: DemoDrawerProps) {
   const [open, setOpen] = useState(false);
   const state = useDomainState();
   const { pushToast } = useToast();
@@ -31,10 +32,15 @@ export function DemoDrawer({ onReplayTour, onResetTour }: DemoDrawerProps) {
 
   const handleReset = () => {
     domainStore.resetDemoState();
-    onResetTour();
+    onResetAll();
     setOpen(false);
-    pushToast('体验数据与双端引导状态已重置至初始状态', 'info');
+    pushToast('体验数据、扫码入场与双端引导已重置至初始状态', 'info');
   };
+
+  // Combine default PERSONAS + any newly scanned egg-card members dynamically
+  const dynamicMembers = state.members.filter(
+    (m) => !PERSONAS.some((p) => p.memberId === m.id),
+  );
 
   return (
     <div className="demo-corner">
@@ -111,10 +117,33 @@ export function DemoDrawer({ onReplayTour, onResetTour }: DemoDrawerProps) {
                     {persona.label}
                   </button>
                 ))}
+                {dynamicMembers.map((m) => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    className={`btn-glass ${state.activeMemberId === m.id ? 'active' : ''}`}
+                    style={{ justifyContent: 'flex-start', padding: '8px 12px', fontSize: 12.5 }}
+                    onClick={() => handlePersona(m.id)}
+                  >
+                    {m.name} · 扫码蛋卡新会员
+                  </button>
+                ))}
               </div>
             </div>
 
             <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+              <button
+                type="button"
+                className="btn-glass"
+                style={{ width: '100%', padding: '8px 12px', fontSize: 12.5 }}
+                onClick={() => {
+                  setOpen(false);
+                  onReplayScanRedeem();
+                }}
+              >
+                <QrCode size={13} /> 重演新客蛋卡扫码兑换
+              </button>
+
               <button
                 type="button"
                 className="btn-glass"

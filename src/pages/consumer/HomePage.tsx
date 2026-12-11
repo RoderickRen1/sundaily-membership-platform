@@ -16,6 +16,7 @@ import { ConnectedPillButton } from '../../components/ConnectedPillButton';
 import { ConsumptionRing } from '../../components/ConsumptionRing';
 import { SundialCard } from '../../components/SundialCard';
 import { BundleRecommendations } from '../../components/BundleRecommendations';
+import { BrandLogo } from '../../components/BrandLogo';
 import { BENTO_CONTAINER, BENTO_ITEM, SPRING_SHEET } from '../../styles/motion';
 import type { AppRoute } from '../../components/Topbar';
 
@@ -168,11 +169,8 @@ export function HomePage({ onNavigate, onStartParentsSetup }: HomePageProps) {
               </div>
             </div>
 
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              <img src="./assets/mark.svg" alt="" width={24} height={24} style={{ borderRadius: 7 }} />
-              <span style={{ fontSize: 12, fontWeight: 600, letterSpacing: '0.04em', color: 'var(--ink-secondary)' }}>
-                SUNDaily
-              </span>
+            <div style={{ display: 'flex', alignItems: 'center' }}>
+              <BrandLogo variant="color" height={30} />
             </div>
           </div>
 
@@ -309,10 +307,13 @@ export function HomePage({ onNavigate, onStartParentsSetup }: HomePageProps) {
         <section className="obsidian-card" style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: 18 }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12 }}>
             <div>
-              <div style={{ fontSize: 11.5, letterSpacing: '0.1em', color: '#D7B784', fontWeight: 600 }}>
-                SUNDAILY FAMILY MEMBER
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                <BrandLogo variant="white" height={22} />
+                <span style={{ fontSize: 11, letterSpacing: '0.1em', color: '#D7B784', fontWeight: 600 }}>
+                  FAMILY MEMBER
+                </span>
               </div>
-              <div style={{ fontSize: 22, fontWeight: 600, marginTop: 6 }}>
+              <div style={{ fontSize: 22, fontWeight: 600, marginTop: 8 }}>
                 {member.name}
               </div>
               <div style={{ fontSize: 13, color: 'rgba(255,255,255,0.68)', marginTop: 4 }} className="tabular">

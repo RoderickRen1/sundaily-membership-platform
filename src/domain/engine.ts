@@ -1,7 +1,10 @@
-import { BUNDLE_LABELS, CHILDREN_SKU_ID, dateForDay, formatShortDay, LOWER_CHOLESTEROL_SKU_ID, NUTRITION_BUNDLES } from './seed';
+import {
+  AFTER_SALES_SELF_SERVICE_DAYS, BUNDLE_LABELS, CHILDREN_SKU_ID, dateForDay, formatShortDay,
+  LOWER_CHOLESTEROL_SKU_ID, NUTRITION_BUNDLES, ORDER_STATUS_LABELS,
+} from './seed';
 import type {
   ActionQueueItem, BundleAudienceId, BundleRecommendation, DomainState, EggCard, Household, HouseholdFilter, HouseholdProfile,
-  InventoryForecast, Member, Order, OverviewMetrics, RhythmPlan, ServiceTicket, TouchDecision,
+  InventoryForecast, Member, Order, OrderAfterSalesEligibility, OrderChannelType, OverviewMetrics, RhythmPlan, ServiceTicket, TouchDecision,
 } from './types';
 
 const WINDOW_LEAD_DAYS = 3;
@@ -105,6 +108,29 @@ export function forecastInventory(household: Household, currentDay: number): Inv
 
 export function isPendingOrder(order: Order): boolean {
   return order.status === 'pending_ship' || order.status === 'shipping';
+}
+
+export function getOrderChannelType(order: Order): OrderChannelType {
+  return order.channelType ?? (order.source === 'offline_store_sync' ? 'offline_store' : 'online');
+}
+
+export function evaluateOrderAfterSales(order: Order, currentDay: number): OrderAfterSalesEligibility {
+  const channelType = getOrderChannelType(order);
+  if (order.status !== 'delivered') {
+    return {
+      orderId: order.id, channelType, eligibleForSelfService: false, expired: false,
+      deadlineDay: null, deadlineText: null, statusBadgeText: ORDER_STATUS_LABELS[order.status],
+    };
+  }
+
+  const deliveredDay = order.deliveredDay ?? order.createdDay;
+  const deadlineDay = deliveredDay + (order.afterSalesWindowDays ?? AFTER_SALES_SELF_SERVICE_DAYS);
+  const expired = currentDay > deadlineDay;
+  return {
+    orderId: order.id, channelType, eligibleForSelfService: !expired, expired, deadlineDay,
+    deadlineText: `${dateForDay(deadlineDay).replace(/-/g, '.')} 23:59`,
+    statusBadgeText: expired ? '已超过售后期' : currentDay - deliveredDay <= 2 ? '签收 48h 内 · 支持极速破损理赔' : '自助售后期内',
+  };
 }
 
 export function isCardActive(card: EggCard, currentDay: number): boolean {
@@ -230,6 +256,19 @@ export function buildOverviewMetrics(state: DomainState): OverviewMetrics {
       bundleAdoptedHouseholds += 1;
     }
   }
+  let overdueEscalatedTickets = 0;
+  let pendingRatingTickets = 0;
+  let ratedTicketsCount = 0;
+  let serviceRatingTotal = 0;
+  for (const ticket of state.serviceTickets) {
+    if (ticket.sourceChannel === 'overdue_escalation') overdueEscalatedTickets += 1;
+    if (ticket.status !== 'resolved') continue;
+    if (ticket.rating === undefined) pendingRatingTickets += 1;
+    else {
+      ratedTicketsCount += 1;
+      serviceRatingTotal += ticket.rating;
+    }
+  }
   return {
     activeHouseholds: state.households.length,
     multiHomeHouseholds: state.households.length - new Set(state.households.map((household) => household.memberId)).size,
@@ -238,6 +277,8 @@ export function buildOverviewMetrics(state: DomainState): OverviewMetrics {
     activeCards: state.cards.filter((card) => isCardActive(card, state.currentDay)).length,
     renewalWindowCards: state.cards.filter((card) => isCardInRenewalWindow(card, state.currentDay)).length,
     openTickets: state.serviceTickets.filter((ticket) => ticket.status === 'open').length,
+    overdueEscalatedTickets, pendingRatingTickets, ratedTicketsCount,
+    avgServiceRating: ratedTicketsCount ? Math.round(10 * serviceRatingTotal / ratedTicketsCount) / 10 : null,
     pendingOrders: state.orders.filter((order) => order.status === 'pending_ship').length,
     bundleAdoptedHouseholds, bundleDistribution,
   };

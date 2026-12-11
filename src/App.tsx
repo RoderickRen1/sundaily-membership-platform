@@ -1,10 +1,11 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion, MotionConfig } from 'framer-motion';
-import { domainStore, type BundleAudienceId, type Side } from './domain';
+import { domainStore, ENTRY_STORAGE_KEY, type BundleAudienceId, type Side } from './domain';
 import { useDomainState } from './hooks/useDomain';
 import { ToastProvider } from './components/ToastProvider';
 import { Topbar, type AdminRoute, type AppRoute, type ConsumerRoute } from './components/Topbar';
 import { DemoDrawer } from './components/DemoDrawer';
+import { CustomerServiceDrawer } from './components/CustomerServiceDrawer';
 import {
   GuidedTour,
   readTourPersistence,
@@ -12,24 +13,51 @@ import {
   writeTourPersistence,
   type TourPersistence,
 } from './components/GuidedTour';
+import { ScanRedeemPage } from './pages/consumer/ScanRedeemPage';
 import { HomePage } from './pages/consumer/HomePage';
 import { RhythmPage } from './pages/consumer/RhythmPage';
 import { CardPage } from './pages/consumer/CardPage';
 import { TracePage } from './pages/consumer/TracePage';
 import { AccountPage } from './pages/consumer/AccountPage';
+import { AfterSalesCenter, type AfterSalesTab } from './pages/consumer/AfterSalesCenter';
 import { OverviewPage } from './pages/admin/OverviewPage';
 import { HouseholdsPage } from './pages/admin/HouseholdsPage';
 import { DecisionsPage } from './pages/admin/DecisionsPage';
 import { FulfillmentPage } from './pages/admin/FulfillmentPage';
 import { PAGE_TRANSITION } from './styles/motion';
 
-const CONSUMER_ROUTES: ConsumerRoute[] = ['/c/home', '/c/rhythm', '/c/card', '/c/trace', '/c/account'];
+const CONSUMER_ROUTES: ConsumerRoute[] = [
+  '/c/scan-redeem',
+  '/c/home',
+  '/c/rhythm',
+  '/c/card',
+  '/c/trace',
+  '/c/account',
+  '/c/aftersales',
+];
 const ADMIN_ROUTES: AdminRoute[] = ['/b/overview', '/b/households', '/b/decisions', '/b/fulfillment'];
 
-function parseHashRoute(defaultSide: Side): AppRoute {
+function hasEnteredBefore(): boolean {
+  try {
+    return window.localStorage.getItem(ENTRY_STORAGE_KEY) === 'entered';
+  } catch {
+    return false;
+  }
+}
+
+function markEntered(entered: boolean): void {
+  try {
+    window.localStorage.setItem(ENTRY_STORAGE_KEY, entered ? 'entered' : 'pending');
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function parseInitialHashRoute(defaultSide: Side): AppRoute {
   const raw = window.location.hash.replace(/^#/, '');
   if ((CONSUMER_ROUTES as string[]).includes(raw)) return raw as ConsumerRoute;
   if ((ADMIN_ROUTES as string[]).includes(raw)) return raw as AdminRoute;
+  if (!hasEnteredBefore()) return '/c/scan-redeem';
   return defaultSide === 'admin' ? '/b/overview' : '/c/home';
 }
 
@@ -65,11 +93,14 @@ const pageVariants = {
 
 function AppContent() {
   const state = useDomainState();
-  const [route, setRoute] = useState<AppRoute>(() => parseHashRoute(state.side));
+  const [route, setRoute] = useState<AppRoute>(() => parseInitialHashRoute(state.side));
   const [lastConsumerRoute, setLastConsumerRoute] = useState<ConsumerRoute>('/c/home');
   const [lastAdminRoute, setLastAdminRoute] = useState<AdminRoute>('/b/overview');
   const [focusedAdminHouseholdId, setFocusedAdminHouseholdId] = useState<string>(state.activeHouseholdId);
   const [pendingParentsBundleId, setPendingParentsBundleId] = useState<BundleAudienceId | null>(null);
+  const [afterSalesInitialTab, setAfterSalesInitialTab] = useState<AfterSalesTab>('apply');
+  const [csOpen, setCsOpen] = useState(false);
+  const [csInitialOrderId, setCsInitialOrderId] = useState<string | null>(null);
   const [transitionMeta, setTransitionMeta] = useState<TransitionMeta>({ direction: 1, crossSide: false });
   const [tourOpen, setTourOpen] = useState(false);
   const [tourState, setTourState] = useState<TourPersistence>(() => readTourPersistence());
@@ -87,7 +118,7 @@ function AppContent() {
     setRoute(next);
 
     if (next.startsWith('/c/')) {
-      setLastConsumerRoute(next as ConsumerRoute);
+      if (next !== '/c/scan-redeem') setLastConsumerRoute(next as ConsumerRoute);
       if (domainStore.getState().side !== 'consumer') domainStore.switchSide('consumer');
     } else {
       setLastAdminRoute(next as AdminRoute);
@@ -97,20 +128,23 @@ function AppContent() {
     if (window.location.hash !== `#${next}`) {
       window.location.hash = next;
     }
+    window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
   }, []);
 
   const handleSwitchSide = useCallback(
     (targetSide: Side) => {
       if (tourOpen) setTourOpen(false);
+      if (csOpen) setCsOpen(false);
+      markEntered(true);
       domainStore.switchSide(targetSide);
       if (targetSide === 'consumer') {
-        navigate(lastConsumerRoute);
+        navigate(lastConsumerRoute === '/c/scan-redeem' ? '/c/home' : lastConsumerRoute);
       } else {
         setFocusedAdminHouseholdId(domainStore.getState().activeHouseholdId);
         navigate(lastAdminRoute);
       }
     },
-    [tourOpen, lastConsumerRoute, lastAdminRoute, navigate],
+    [tourOpen, csOpen, lastConsumerRoute, lastAdminRoute, navigate],
   );
 
   const handleStartParentsSetupFromHome = useCallback(
@@ -128,6 +162,19 @@ function AppContent() {
     },
     [navigate],
   );
+
+  const handleOpenAfterSales = useCallback(
+    (initialTab: AfterSalesTab = 'apply') => {
+      setAfterSalesInitialTab(initialTab);
+      navigate('/c/aftersales');
+    },
+    [navigate],
+  );
+
+  const handleOpenCustomerService = useCallback((initialOrderId?: string) => {
+    setCsInitialOrderId(initialOrderId ?? null);
+    setCsOpen(true);
+  }, []);
 
   const handleReplayTour = useCallback(() => {
     const targetRoute: AppRoute = state.side === 'consumer' ? '/c/home' : '/b/overview';
@@ -148,21 +195,44 @@ function AppContent() {
     [state.side],
   );
 
-  const handleResetTour = useCallback(() => {
+  const handleReplayScanRedeem = useCallback(() => {
     setTourOpen(false);
+    setCsOpen(false);
+    navigate('/c/scan-redeem');
+  }, [navigate]);
+
+  const handleResetAll = useCallback(() => {
+    setTourOpen(false);
+    setCsOpen(false);
+    markEntered(false);
     const fresh = resetTourPersistence();
     setTourState(fresh);
+    navigate('/c/scan-redeem');
+  }, [navigate]);
+
+  // Sync initial route hash on mount so URL reflects /c/scan-redeem cleanly
+  useEffect(() => {
+    if (!window.location.hash || window.location.hash === '#/' || window.location.hash === '#') {
+      window.location.hash = route;
+    }
+    const nextSide: Side = route.startsWith('/b/') ? 'admin' : 'consumer';
+    if (domainStore.getState().side !== nextSide) {
+      domainStore.switchSide(nextSide);
+    }
   }, []);
 
-  // Auto-trigger first-visit spotlight tour per side (after 450ms settle)
+  // Auto-trigger first-visit spotlight tour ONLY on landing home/overview (never on /c/scan-redeem or deep subroutes)
   useEffect(() => {
     if (tourOpen) return;
+    if (route === '/c/scan-redeem') return;
+    if (state.side === 'consumer' && route !== '/c/home') return;
+    if (state.side === 'admin' && route !== '/b/overview') return;
     if (tourState[state.side] !== 'pending') return;
     const timer = window.setTimeout(() => {
       setTourOpen(true);
     }, 450);
     return () => window.clearTimeout(timer);
-  }, [state.side, tourState, tourOpen]);
+  }, [state.side, route, tourState, tourOpen]);
 
   useEffect(() => {
     document.body.className = state.side === 'admin' ? 'mode-admin' : 'mode-consumer';
@@ -170,7 +240,7 @@ function AppContent() {
 
   useEffect(() => {
     const onHashChange = () => {
-      const parsed = parseHashRoute(domainStore.getState().side);
+      const parsed = parseInitialHashRoute(domainStore.getState().side);
       prevRouteRef.current = parsed;
       setRoute(parsed);
       const nextSide: Side = parsed.startsWith('/b/') ? 'admin' : 'consumer';
@@ -194,31 +264,46 @@ function AppContent() {
     }
   }, [state.side, route, lastConsumerRoute, lastAdminRoute]);
 
+  const isScanRedeem = route === '/c/scan-redeem';
+
   return (
     <div className={`app-shell ${state.side === 'admin' ? 'mode-admin' : 'mode-consumer'}`}>
-      <Topbar
-        side={state.side}
-        route={route}
-        unread={state.unread}
-        onNavigate={navigate}
-        onSwitchSide={handleSwitchSide}
-        onReplayTour={handleReplayTour}
-      />
+      {!isScanRedeem && (
+        <Topbar
+          side={state.side}
+          route={route}
+          unread={state.unread}
+          onNavigate={navigate}
+          onSwitchSide={handleSwitchSide}
+          onReplayTour={handleReplayTour}
+          onOpenCustomerService={() => handleOpenCustomerService()}
+        />
+      )}
 
-      <main className="app-main">
-        <AnimatePresence
-          mode="wait"
+      <main className={isScanRedeem ? '' : 'app-main'}>
+        <motion.div
+          key={route}
           custom={transitionMeta}
-          onExitComplete={() => window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior })}
+          variants={pageVariants}
+          initial="initial"
+          animate="animate"
         >
-          <motion.div
-            key={route}
-            custom={transitionMeta}
-            variants={pageVariants}
-            initial="initial"
-            animate="animate"
-            exit="exit"
-          >
+            {route === '/c/scan-redeem' && (
+              <ScanRedeemPage
+                onEnterMemberHome={() => {
+                  markEntered(true);
+                  navigate('/c/home');
+                }}
+                onEnterExistingMember={() => {
+                  markEntered(true);
+                  navigate('/c/home');
+                }}
+                onEnterAdminOverview={() => {
+                  markEntered(true);
+                  handleSwitchSide('admin');
+                }}
+              />
+            )}
             {route === '/c/home' && (
               <HomePage
                 onNavigate={navigate}
@@ -233,7 +318,19 @@ function AppContent() {
             )}
             {route === '/c/card' && <CardPage />}
             {route === '/c/trace' && <TracePage />}
-            {route === '/c/account' && <AccountPage />}
+            {route === '/c/account' && (
+              <AccountPage
+                onOpenAfterSales={handleOpenAfterSales}
+                onOpenCustomerService={handleOpenCustomerService}
+              />
+            )}
+            {route === '/c/aftersales' && (
+              <AfterSalesCenter
+                initialTab={afterSalesInitialTab}
+                onBackAccount={() => navigate('/c/account')}
+                onOpenCustomerService={handleOpenCustomerService}
+              />
+            )}
             {route === '/b/overview' && (
               <OverviewPage onNavigate={navigate} onFocusHousehold={handleFocusHousehold} />
             )}
@@ -247,14 +344,24 @@ function AppContent() {
               <DecisionsPage focusedHouseholdId={focusedAdminHouseholdId} onNavigate={navigate} />
             )}
             {route === '/b/fulfillment' && <FulfillmentPage />}
-          </motion.div>
-        </AnimatePresence>
+        </motion.div>
       </main>
 
-      <DemoDrawer onReplayTour={handleReplayTour} onResetTour={handleResetTour} />
+      <DemoDrawer
+        onReplayTour={handleReplayTour}
+        onReplayScanRedeem={handleReplayScanRedeem}
+        onResetAll={handleResetAll}
+      />
+
+      <CustomerServiceDrawer
+        open={csOpen}
+        initialOrderId={csInitialOrderId}
+        onClose={() => setCsOpen(false)}
+        onNavigate={navigate}
+      />
 
       <GuidedTour
-        open={tourOpen}
+        open={tourOpen && !isScanRedeem}
         side={state.side}
         route={route}
         onNavigate={navigate}
