@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>圣迪乐 SUNDaily · 家庭鲜蛋会员</title>
+    <script>
+      (function () {
+        var repoPrefix = '/sundaily-membership-platform';
+        var path = window.location.pathname;
+        var sub = path.indexOf(repoPrefix) === 0 ? path.slice(repoPrefix.length) : path;
+        if (!sub || sub === '/') sub = '/c/home';
+        window.location.replace(repoPrefix + '/#' + sub);
+      })();
+    </script>
+  </head>
+  <body></body>
+</html>

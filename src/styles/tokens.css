@@ -1,0 +1,66 @@
+:root {
+  /* === 1. 背景与画布层（暖蛋壳白体系） === */
+  --bg-canvas-c: #F7F3EC;
+  --bg-canvas-b: #F5F3EE;
+  --bg-ambient-glow-c:
+    radial-gradient(60% 52% at 84% 8%, rgba(255, 138, 43, 0.14), transparent 70%),
+    radial-gradient(50% 45% at 12% 86%, rgba(235, 212, 185, 0.36), transparent 70%),
+    radial-gradient(40% 35% at 50% 42%, rgba(255, 250, 242, 0.6), transparent 70%);
+  --bg-ambient-glow-b:
+    radial-gradient(55% 45% at 86% 6%, rgba(255, 138, 43, 0.08), transparent 68%),
+    radial-gradient(45% 40% at 10% 90%, rgba(226, 214, 198, 0.28), transparent 70%);
+
+  /* === 2. 三级 iOS 暖磨砂玻璃材质 === */
+  --glass-surface-primary: rgba(255, 253, 249, 0.74);
+  --glass-surface-frosted: rgba(244, 236, 226, 0.66);
+  --glass-surface-input: rgba(255, 255, 255, 0.58);
+  --glass-surface-solid: #FFFFFF;
+  --glass-border-light: rgba(255, 255, 255, 0.82);
+  --glass-border-hairline: rgba(28, 25, 23, 0.07);
+
+  /* === 3. 品牌超级符号：圣迪乐日出暖橙 / 蛋黄光晕 === */
+  --brand-orange: #FF6A00;
+  --brand-orange-light: #FF9233;
+  --brand-orange-deep: #D95400;
+  --brand-orange-soft: rgba(255, 106, 0, 0.10);
+  --brand-yolk-gradient: radial-gradient(circle at 34% 30%, #FFA947 0%, #FF6A00 58%, #E64E00 100%);
+  --brand-gold-subtle: #C5A065;
+
+  /* === 4. 高对比极简文字色与黑曜石点缀 === */
+  --ink-primary: #18181A;
+  --ink-secondary: #5C5751;
+  --ink-muted: #A8A199;
+  --obsidian-card-bg: linear-gradient(155deg, #252321 0%, #151413 100%);
+  --obsidian-pill-bg: #18181A;
+  --obsidian-pill-hover: #2C2A28;
+
+  /* === 5. 语义状态色 === */
+  --status-success: #267353;
+  --status-success-bg: rgba(38, 115, 83, 0.10);
+  --status-warning: #C26D13;
+  --status-warning-bg: rgba(194, 109, 19, 0.12);
+  --status-danger: #C83E37;
+  --status-danger-bg: rgba(200, 62, 55, 0.10);
+  --status-silent: #7E7871;
+  --status-silent-bg: rgba(126, 120, 113, 0.10);
+
+  /* === 6. 圆角、阴影与动效 === */
+  --radius-hero: 32px;
+  --radius-card-c: 28px;
+  --radius-card-b: 22px;
+  --radius-inner: 18px;
+  --radius-pill: 9999px;
+
+  --shadow-glass-c:
+    inset 0 1px 1px rgba(255, 255, 255, 0.92),
+    0 18px 42px -20px rgba(42, 32, 20, 0.14);
+  --shadow-glass-b:
+    inset 0 1px 0 rgba(255, 255, 255, 0.86),
+    0 10px 28px -16px rgba(42, 32, 20, 0.10);
+  --shadow-obsidian:
+    inset 0 1px 0 rgba(255, 255, 255, 0.12),
+    0 22px 44px -18px rgba(18, 16, 14, 0.34);
+
+  --ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Display", "PingFang SC", "Helvetica Neue", "Noto Sans SC", sans-serif;
+}

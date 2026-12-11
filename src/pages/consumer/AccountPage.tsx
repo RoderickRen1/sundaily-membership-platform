@@ -1,0 +1,447 @@
+import React, { useState } from 'react';
+import {
+  Sparkles,
+  CheckCircle2,
+  Package,
+  ShieldAlert,
+  Lock,
+  MessageSquareHeart,
+  X,
+} from 'lucide-react';
+import {
+  domainStore,
+  ISSUE_LABELS,
+  ORDER_SOURCE_LABELS,
+  ORDER_STATUS_LABELS,
+  TIER_LABELS,
+  TOPIC_LABELS,
+  type CoCreationNote,
+  type IssueType,
+  type Order,
+} from '../../domain';
+import { useDomainState } from '../../hooks/useDomain';
+import { useToast } from '../../components/ToastProvider';
+import { ConnectedPillButton } from '../../components/ConnectedPillButton';
+
+export function AccountPage() {
+  useDomainState();
+  const { pushToast } = useToast();
+
+  const member = domainStore.getCurrentMember();
+  const households = domainStore.getMemberHouseholds();
+  const orders = domainStore.getMemberOrders();
+  const tickets = domainStore.getMemberTickets();
+  const notes = domainStore.getMemberNotes();
+
+  const [claimOrder, setClaimOrder] = useState<Order | null>(null);
+  const [issueType, setIssueType] = useState<IssueType>('broken_1_2');
+  const [issueDesc, setIssueDesc] = useState('开箱发现 2 枚蛋壳有轻微裂纹，已拍照留存');
+  const [photoAttached, setPhotoAttached] = useState(true);
+
+  const [topic, setTopic] = useState<CoCreationNote['topic']>('delivery');
+  const [noteContent, setNoteContent] = useState('');
+  const [interestNew, setInterestNew] = useState(true);
+
+  const handleSubmitClaim = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!claimOrder) return;
+    const desc = photoAttached ? `${issueDesc.trim()}（已附现场照片）` : issueDesc.trim();
+    const res = domainStore.createServiceTicket(claimOrder.id, issueType, desc);
+    pushToast(res.message, res.ok ? 'success' : 'error');
+    if (res.ok) setClaimOrder(null);
+  };
+
+  const handleSubmitNote = (e: React.FormEvent) => {
+    e.preventDefault();
+    const res = domainStore.submitCoCreationNote({
+      topic,
+      content: noteContent,
+      interestNewProduct: interestNew,
+    });
+    pushToast(res.message, res.ok ? 'success' : 'error');
+    if (res.ok) setNoteContent('');
+  };
+
+  return (
+    <div className="page-enter">
+      <div className="page-header">
+        <div>
+          <h1 className="page-title">我的 · 订单、礼遇与透明许可</h1>
+          <p className="page-subtitle">全域订单统一记录、破损极速保障，每一次提醒开关完全掌握在您手中。</p>
+        </div>
+      </div>
+
+      <div className="grid-2" style={{ alignItems: 'start' }}>
+        {/* Left Column: Membership Benefits + Orders & Instant Service */}
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
+          {/* Obsidian Membership & Benefits Card */}
+          <section className="obsidian-card" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12 }}>
+              <div>
+                <div style={{ fontSize: 11.5, letterSpacing: '0.1em', color: '#D7B784', fontWeight: 600 }}>
+                  {TIER_LABELS[member.tier].toUpperCase()}
+                </div>
+                <div style={{ fontSize: 22, fontWeight: 600, marginTop: 4 }}>{member.name}</div>
+                <div className="tabular" style={{ fontSize: 12.5, color: 'rgba(255,255,255,0.68)', marginTop: 3 }}>
+                  {member.phoneMasked} · 入会 {member.joinedDays} 天
+                </div>
+              </div>
+              <div style={{ textAlign: 'right' }}>
+                <div style={{ fontSize: 11.5, color: 'rgba(255,255,255,0.64)' }}>阳光值</div>
+                <div className="tabular" style={{ fontSize: 28, fontWeight: 600, color: '#FFA33C' }}>
+                  {member.sunlightPoints}
+                </div>
+              </div>
+            </div>
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+              {member.unlockedBenefits.map((benefit) => (
+                <div
+                  key={benefit.id}
+                  style={{
+                    padding: '11px 14px',
+                    borderRadius: 16,
+                    background: 'rgba(255, 255, 255, 0.07)',
+                    border: '1px solid rgba(255, 255, 255, 0.10)',
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    gap: 12,
+                  }}
+                >
+                  <div>
+                    <div style={{ fontSize: 13.5, fontWeight: 600, color: '#FFFFFF' }}>{benefit.title}</div>
+                    <div style={{ fontSize: 12, color: 'rgba(255,255,255,0.65)', marginTop: 2 }}>{benefit.desc}</div>
+                  </div>
+                  {benefit.status === 'available' ? (
+                    <button
+                      type="button"
+                      className="btn-white-mini"
+                      onClick={() => {
+                        const res = domainStore.redeemBenefit(benefit.id);
+                        pushToast(res.message, res.ok ? 'success' : 'error');
+                      }}
+                    >
+                      立即领取
+                    </button>
+                  ) : benefit.status === 'redeemed' ? (
+                    <span className="chip chip-dark" style={{ color: '#6EE7B7' }}>
+                      <CheckCircle2 size={12} /> 已领取
+                    </span>
+                  ) : (
+                    <span className="chip chip-dark" style={{ opacity: 0.65 }}>
+                      <Lock size={11} /> 待解锁
+                    </span>
+                  )}
+                </div>
+              ))}
+            </div>
+          </section>
+
+          {/* Orders & Instant Claim */}
+          <section className="glass-card" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <Package size={17} color="var(--brand-orange-deep)" />
+                <h2 className="card-title">全域订单与极速售后</h2>
+              </div>
+              <span className="chip chip-silent tabular">{orders.length} 笔订单</span>
+            </div>
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              {orders.slice(0, 7).map((order) => {
+                const ticket = tickets.find((t) => t.orderId === order.id);
+                const canConfirm = order.status === 'pending_ship' || order.status === 'shipping';
+                const canClaim = order.status === 'delivered' && (!ticket || ticket.status !== 'open');
+                return (
+                  <div key={order.id} className="glass-subcard" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                        <span className="chip chip-orange" style={{ fontSize: 11 }}>{ORDER_SOURCE_LABELS[order.source]}</span>
+                        <span style={{ fontSize: 13.5, fontWeight: 600 }}>{order.skuName}</span>
+                      </div>
+                      <span
+                        className={`chip ${
+                          order.status === 'delivered'
+                            ? 'chip-success'
+                            : order.status === 'shipping' || order.status === 'pending_ship'
+                              ? 'chip-warning'
+                              : 'chip-silent'
+                        }`}
+                      >
+                        {ORDER_STATUS_LABELS[order.status]}
+                      </span>
+                    </div>
+
+                    <div className="tabular" style={{ fontSize: 12.5, color: 'var(--ink-secondary)', display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 6 }}>
+                      <span>
+                        送往 {order.householdLabel} · {order.quantityEggs} 枚 ·{' '}
+                        {order.amount === 0 ? '蛋卡抵扣' : `¥${order.amount}`}
+                      </span>
+                      <span>{order.createdAtText} · {order.id}</span>
+                    </div>
+
+                    {ticket && (
+                      <div
+                        style={{
+                          padding: '9px 12px',
+                          borderRadius: 12,
+                          background: ticket.status === 'open' ? 'var(--status-danger-bg)' : 'var(--status-success-bg)',
+                          color: ticket.status === 'open' ? 'var(--status-danger)' : 'var(--status-success)',
+                          fontSize: 12.5,
+                        }}
+                      >
+                        {ticket.status === 'open' ? (
+                          <span>售后优先处理中：{ticket.issueLabel}（已暂停所有营销与补货提醒）</span>
+                        ) : (
+                          <span>
+                            已结案 · {ticket.resolution?.summary}（{ticket.resolution?.resolvedBy}）
+                          </span>
+                        )}
+                      </div>
+                    )}
+
+                    <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, flexWrap: 'wrap' }}>
+                      {canConfirm && (
+                        <button
+                          type="button"
+                          className="btn-glass active"
+                          style={{ padding: '6px 13px', fontSize: 12.5 }}
+                          onClick={() => {
+                            const res = domainStore.confirmOrderDelivered(order.id);
+                            pushToast(res.message, res.ok ? 'success' : 'error');
+                          }}
+                        >
+                          <CheckCircle2 size={13} /> 确认收货（回补家庭库存）
+                        </button>
+                      )}
+                      {canClaim && (
+                        <button
+                          type="button"
+                          className="btn-glass"
+                          style={{ padding: '6px 13px', fontSize: 12.5 }}
+                          onClick={() => {
+                            setClaimOrder(order);
+                            setIssueType('broken_1_2');
+                            setIssueDesc('开箱发现 2 枚蛋壳有轻微裂纹');
+                          }}
+                        >
+                          <ShieldAlert size={13} /> 鲜度 / 破损极速理赔
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+        </div>
+
+        {/* Right Column: Privacy & Permissions + Family Co-Creation */}
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
+          {/* Transparent Permissions */}
+          <section className="glass-card" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+            <div>
+              <div className="card-kicker">清晰克制 · 随时说停就停</div>
+              <h2 className="card-title" style={{ marginTop: 2 }}>透明沟通与隐私许可</h2>
+            </div>
+
+            <div className="glass-subcard" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
+              <div>
+                <div style={{ fontSize: 14, fontWeight: 600 }}>账号级礼遇与活动提醒</div>
+                <div style={{ fontSize: 12, color: 'var(--ink-secondary)', marginTop: 2 }}>
+                  关闭后立即停止主动消息，不影响订单履约与售后服务。
+                </div>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={member.marketingOptIn}
+                aria-label="开关账号级营销与礼遇提醒"
+                className={`ios-switch ${member.marketingOptIn ? 'on' : ''}`}
+                onClick={() => {
+                  const res = domainStore.togglePermission('marketing', !member.marketingOptIn);
+                  pushToast(res.message, res.ok ? 'success' : 'error');
+                }}
+              >
+                <span className="ios-switch-thumb" />
+              </button>
+            </div>
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+              <div style={{ fontSize: 12.5, color: 'var(--ink-secondary)' }}>按家庭独立设置补货提醒授权</div>
+              {households.map((hh) => (
+                <div
+                  key={hh.id}
+                  className="glass-subcard"
+                  style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}
+                >
+                  <div>
+                    <div style={{ fontSize: 14, fontWeight: 600 }}>{hh.label}</div>
+                    <div style={{ fontSize: 12, color: 'var(--ink-secondary)', marginTop: 2 }}>
+                      {hh.recipientName} · {hh.replenishmentAuth ? '允许在补货窗口轻问一句' : '已设为静默，不发送补货询问'}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={hh.replenishmentAuth}
+                    aria-label={`开关${hh.label}补货提醒授权`}
+                    className={`ios-switch ${hh.replenishmentAuth ? 'on' : ''}`}
+                    onClick={() => {
+                      const res = domainStore.togglePermission('household', !hh.replenishmentAuth, hh.id);
+                      pushToast(res.message, res.ok ? 'success' : 'error');
+                    }}
+                  >
+                    <span className="ios-switch-thumb" />
+                  </button>
+                </div>
+              ))}
+            </div>
+          </section>
+
+          {/* Family Co-Creation */}
+          <section className="glass-card" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <MessageSquareHeart size={17} color="var(--brand-orange-deep)" />
+              <div>
+                <h2 className="card-title">家庭心声共创</h2>
+              </div>
+            </div>
+            <p style={{ margin: 0, fontSize: 13, color: 'var(--ink-secondary)', lineHeight: 1.55 }}>
+              告诉圣迪乐产品团队您对配送时段、包装规格或早餐新品的真实想法，一经采纳即赠 200 阳光值。
+            </p>
+
+            <form onSubmit={handleSubmitNote} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                {(Object.keys(TOPIC_LABELS) as Array<CoCreationNote['topic']>).map((t) => (
+                  <button
+                    key={t}
+                    type="button"
+                    className={`btn-glass ${topic === t ? 'active' : ''}`}
+                    style={{ padding: '6px 12px', fontSize: 12.5 }}
+                    onClick={() => setTopic(t)}
+                  >
+                    {TOPIC_LABELS[t]}
+                  </button>
+                ))}
+              </div>
+
+              <textarea
+                rows={3}
+                className="glass-textarea"
+                placeholder="例如：希望周末上午配送能细化到 9:00–11:00，或推出 15 枚小家庭尝鲜盒"
+                value={noteContent}
+                onChange={(e) => setNoteContent(e.target.value)}
+              />
+
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12.5, color: 'var(--ink-secondary)', cursor: 'pointer' }}>
+                  <input type="checkbox" checked={interestNew} onChange={(e) => setInterestNew(e.target.checked)} />
+                  愿意参与圣迪乐新品尝鲜共创
+                </label>
+                <ConnectedPillButton
+                  type="submit"
+                  label="提交家庭心声"
+                  size="sm"
+                  disabled={!noteContent.trim()}
+                />
+              </div>
+            </form>
+
+            {notes.length > 0 && (
+              <div style={{ borderTop: '1px solid var(--glass-border-hairline)', paddingTop: 14, display: 'flex', flexDirection: 'column', gap: 10 }}>
+                <div style={{ fontSize: 12.5, color: 'var(--ink-secondary)' }}>我的共创记录</div>
+                {notes.map((n) => (
+                  <div key={n.id} className="glass-subcard" style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                      <span className="chip chip-silent" style={{ fontSize: 11 }}>{TOPIC_LABELS[n.topic]}</span>
+                      <span className={`chip ${n.status === 'adopted' ? 'chip-success' : 'chip-orange'}`} style={{ fontSize: 11 }}>
+                        {n.status === 'adopted' ? (
+                          <><Sparkles size={11} /> 已采纳 · +{n.pointsAwarded ?? 200} 阳光值</>
+                        ) : (
+                          '已送达产品团队'
+                        )}
+                      </span>
+                    </div>
+                    <div style={{ fontSize: 13.5 }}>{n.content}</div>
+                    {n.adoptedReply && (
+                      <div style={{ fontSize: 12.5, color: 'var(--status-success)', background: 'var(--status-success-bg)', padding: '8px 10px', borderRadius: 10 }}>
+                        ✓ 圣迪乐产品团队回应：{n.adoptedReply}
+                      </div>
+                    )}
+                    <div style={{ fontSize: 11.5, color: 'var(--ink-muted)' }}>{n.createdAtText} · {n.householdLabel}</div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+        </div>
+      </div>
+
+      {/* Instant Service Claim Modal */}
+      {claimOrder && (
+        <div className="modal-backdrop" onClick={() => setClaimOrder(null)}>
+          <div className="modal-panel" onClick={(e) => e.stopPropagation()} role="dialog" aria-label="鲜度与破损极速理赔">
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
+              <div>
+                <div className="card-kicker tabular">订单 {claimOrder.id} · {claimOrder.householdLabel}</div>
+                <h3 className="card-title" style={{ marginTop: 2 }}>鲜度 / 破损极速理赔</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setClaimOrder(null)}
+                aria-label="关闭弹窗"
+                style={{ border: 'none', background: 'rgba(28,25,23,0.06)', width: 32, height: 32, borderRadius: '50%', display: 'grid', placeItems: 'center' }}
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            <form onSubmit={handleSubmitClaim} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+              <div>
+                <div style={{ fontSize: 12.5, color: 'var(--ink-secondary)', marginBottom: 7 }}>选择遇到的问题</div>
+                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                  {(Object.keys(ISSUE_LABELS) as IssueType[]).map((it) => (
+                    <button
+                      key={it}
+                      type="button"
+                      className={`btn-glass ${issueType === it ? 'active' : ''}`}
+                      style={{ padding: '7px 12px', fontSize: 12.5 }}
+                      onClick={() => setIssueType(it)}
+                    >
+                      {ISSUE_LABELS[it]}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <label style={{ display: 'flex', flexDirection: 'column', gap: 5, fontSize: 13 }}>
+                <span className="muted">简要说明</span>
+                <textarea
+                  rows={3}
+                  className="glass-textarea"
+                  value={issueDesc}
+                  onChange={(e) => setIssueDesc(e.target.value)}
+                />
+              </label>
+
+              <label style={{ display: 'inline-flex', alignItems: 'center', gap: 7, fontSize: 12.5, color: 'var(--ink-secondary)', cursor: 'pointer' }}>
+                <input type="checkbox" checked={photoAttached} onChange={(e) => setPhotoAttached(e.target.checked)} />
+                已附开箱实拍照片（极速通道免等待审核）
+              </label>
+
+              <div className="glass-subcard" style={{ fontSize: 12.5, color: 'var(--ink-secondary)' }}>
+                提交后系统将立刻把您的售后置顶处理，并自动暂停该家庭的一切补货与营销提醒，直至问题圆满解决。
+              </div>
+
+              <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 4 }}>
+                <ConnectedPillButton type="submit" label="提交极速理赔" size="sm" />
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
